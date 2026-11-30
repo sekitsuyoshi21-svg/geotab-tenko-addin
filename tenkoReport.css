@@ -286,6 +286,7 @@
 #tenko .tk-cmark.main { background: var(--tk-blue); color: #fff; }
 #tenko .tk-ctable td, #tenko .tk-ctable th { text-align: left; }
 #tenko .tk-ctable td.tk-addr { white-space: normal; min-width: 240px; }
+#tenko .tk-cset { background: #f2f7fd; border: 1px solid #c9dcf3; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
 #tenko .tk-ch3 { margin: 16px 0 0; font-size: 14px; color: var(--tk-navy); }
 #tenko .mr-table tfoot.mr-total td { font-weight: 700; background: #eaf0f8; border-top: 2px solid var(--tk-navy); border-bottom: 0; }
 #tenko .mr-table tfoot.mr-total .mr-sub { font-weight: 400; }

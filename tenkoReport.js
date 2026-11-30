@@ -66,7 +66,11 @@
     //  baseRadiusM：拠点から何m以内に止まったら「拠点に戻った」とみなすか
     //  minAwayKm：拠点を出てから戻るまでに、これ以上走った時だけ1回と数える（構内の移動や近くの給油などを除く）
     //  gridDeg：拠点を見つける時に、止まった場所をまとめる網目の大きさ（0.002度＝約200m）
-    runs: { baseRadiusM: 300, minAwayKm: 10, gridDeg: 0.002, minNights: 2 },
+    //  center：センターを決めておく（全車両の拠点をここにする）。address から MyGeotab の住所検索で位置を求める。
+    //   位置を直接決める時は lat・lon に数字を入れる（例：lat: 35.08, lon: 136.85）。センターを使わない時は address を '' にする
+    //   radiusM：センターから何m以内に止まったら「センターに戻った」とみなすか（敷地が広いので少し大きめ）
+    runs: { baseRadiusM: 300, minAwayKm: 10, gridDeg: 0.002, minNights: 2,
+      center: { name: '名古屋センター', address: '愛知県名古屋市港区空見町3-2', lat: null, lon: null, radiusM: 500 } },
     minDistanceKm: 20,        // 前日の走行距離がこれ未満なら「参考」扱い
     thresholds: {
       upRatio: 1.5,           // 前日の発生率が平均の1.5倍以上 → 増加
@@ -451,7 +455,7 @@
     });
 
     // 輸送回数（拠点に戻った回数）。拠点は前の期間も含めた走行から車両ごとに見つける
-    var rr = tripRuns(raw.trips, function (d) { return !!allowed[d]; }, tFrom);
+    var rr = tripRuns(raw.trips, function (d) { return !!allowed[d]; }, tFrom, raw.center);
     fleet.runsByDay = zeros();
     rr.runs.forEach(function (r) {
       if (r.di < 0 || r.di >= nDays) return;
@@ -585,8 +589,11 @@
   // trips：Trip の一覧、allowed(devId)：対象の車両か、t0：日の数え始め（0時）
   // 戻り値 { bases: {車両ID: {lat, lon}}, runs: [{devId, drv, di, open}] }
   //  di：t0 から数えた日（0〜）、open：その日のうちに拠点に戻らずに終わった回
-  function tripRuns(trips, allowed, t0) {
-    var C = CONFIG.runs, byDev = {}, out = { bases: {}, runs: [] };
+  //  center：決めたセンター {lat, lon}。あれば全車両の拠点をセンターにする（無ければ車両ごとに自動で見つけた場所）
+  //  戻り値の detected：車両ごとに自動で見つけた「夜に止めている場所」（センターの確認画面用）
+  function tripRuns(trips, allowed, t0, center) {
+    var C = CONFIG.runs, byDev = {}, out = { bases: {}, detected: {}, runs: [] };
+    var radius = center ? C.center.radiusM : C.baseRadiusM;
     trips.forEach(function (tr) {
       var devId = idOf(tr.device);
       if (!devId || !allowed(devId)) return;
@@ -608,28 +615,62 @@
       });
       var best = null;
       Object.keys(cells).forEach(function (k) { if (!best || cells[k].length > best.length) best = cells[k]; });
-      if (!best || best.length < C.minNights) return;
-      var base = { lat: best.reduce(function (a, p) { return a + p.lat; }, 0) / best.length,
-        lon: best.reduce(function (a, p) { return a + p.lon; }, 0) / best.length, nights: best.length, days: Object.keys(last).length };
+      var nDaysSeen = Object.keys(last).length;
+      if (best && best.length >= C.minNights) {
+        out.detected[devId] = { lat: best.reduce(function (a, p) { return a + p.lat; }, 0) / best.length,
+          lon: best.reduce(function (a, p) { return a + p.lon; }, 0) / best.length, nights: best.length, days: nDaysSeen };
+      }
+      var base;
+      if (center) {   // 決めたセンター。夜にセンターに止めた日の数も数えておく
+        base = { lat: center.lat, lon: center.lon, days: nDaysSeen,
+          nights: Object.keys(last).filter(function (d) { return distM(last[d], center) <= radius; }).length };
+      } else base = out.detected[devId];
+      if (!base) return;
       out.bases[devId] = base;
-      // 回数：拠点を出て minAwayKm 以上走り、拠点（baseRadiusM 以内）に止まったら1回
-      var away = 0, day = null, drv = null;
-      var close = function () {   // 日の終わりに、拠点に戻らないまま配送していた分も1回と数える
-        if (day !== null && away >= C.minAwayKm) out.runs.push({ devId: devId, drv: drv, di: day, open: true });
+      // 回数：拠点から出発し、minAwayKm 以上走って、拠点（radius 以内）に止まったら1回。
+      // 拠点以外（自宅など）から出発して拠点に来た分は数えない
+      // fromBase：今の外出が拠点から出発したものか。夜に拠点以外（自宅など）に止めている車両は、最初は拠点以外から出発
+      var det = out.detected[devId];
+      var fromBase = !center || !det || distM(det, center) <= radius;
+      var away = 0, day = null, drv = null, lastAtBase = fromBase;
+      var close = function () {
+        if (day === null) return;
+        // 日の終わりに、拠点に戻らないまま配送していた分も1回と数える
+        if (fromBase && away >= C.minAwayKm) out.runs.push({ devId: devId, drv: drv, di: day, open: true });
+        if (!lastAtBase) fromBase = false;   // 拠点以外で夜を越した → 次の日は拠点以外から出発（この分は数え済み）
         away = 0;
       };
       list.forEach(function (t) {
         var d = dayOf(t.s);
         if (d !== day) { close(); day = d; }
         away += t.km; drv = t.drv;
-        if (t.stop && distM(t.stop, base) <= C.baseRadiusM) {
-          if (away >= C.minAwayKm) out.runs.push({ devId: devId, drv: t.drv, di: d, open: false });
-          away = 0;
+        var atBase = !!(t.stop && distM(t.stop, base) <= radius);
+        if (atBase) {
+          if (fromBase && away >= C.minAwayKm) out.runs.push({ devId: devId, drv: t.drv, di: d, open: false });
+          away = 0; fromBase = true;   // 拠点に着いた：次の外出は拠点から
         }
+        lastAtBase = atBase;
       });
       close();
     });
     return out;
+  }
+
+  // 決めたセンターの位置 {lat, lon, name, address}。住所から求めた位置はこのブラウザに保存して、次からは検索しない。
+  // 位置が分からない時は null（→ 車両ごとに自動で見つけた拠点を使う）
+  function getCenter(api) {
+    var c = CONFIG.runs.center;
+    if (!c || (!c.address && c.lat == null)) return Promise.resolve(null);
+    if (c.lat != null && c.lon != null) return Promise.resolve({ lat: c.lat, lon: c.lon, name: c.name, address: c.address });
+    // デモの時は別の保存先にする（デモの位置を本番で使わないように）
+    var key = 'tenkoReport:centerLL:' + (isDemo ? 'demo:' : '') + c.address, saved = store.get(key);
+    if (saved && isFinite(saved.lat) && isFinite(saved.lon)) return Promise.resolve({ lat: saved.lat, lon: saved.lon, name: c.name, address: c.address });
+    return multiCall(api, [['GetCoordinates', { addresses: [c.address] }]]).then(function (res) {
+      var p = res && res[0] && res[0][0];
+      if (!p || !isFinite(p.y) || !isFinite(p.x) || (!p.x && !p.y)) return null;
+      store.set(key, { lat: p.y, lon: p.x });
+      return { lat: p.y, lon: p.x, name: c.name, address: c.address };
+    }, function () { return null; });
   }
 
   // 車両ごとの拠点を、近いもの（baseRadiusM 以内）どうしでまとめる → センターの候補（車両の多い順）
@@ -809,8 +850,8 @@
     }
 
     // 輸送回数（拠点に戻った回数）。拠点が見つからない車両は数えない（null）
-    var rr = tripRuns(raw.trips, inScope, t0);
-    var bases = rr.bases;
+    var rr = tripRuns(raw.trips, inScope, t0, raw.center);
+    var bases = rr.bases, detected = rr.detected, center = raw.center || null;
     var runsByKey = {};
     rr.runs.forEach(function (r) {
       if (r.di < 0 || r.di >= nDays) return;
@@ -848,7 +889,7 @@
     var byName = function (a, b) { return String(a.name).localeCompare(String(b.name), 'ja'); };
     return {
       rows: rows, unknownKm: unknownKm, diag: diag, rules: raw.rules, baseStart: raw.baseStart, dayStart: raw.dayStart,
-      hasScore: hasScore, bases: bases,
+      hasScore: hasScore, bases: bases, detected: detected, center: center,
       vehicleOpts: raw.devices.map(function (d) { return { id: d.id, name: d.name || d.id }; }).sort(byName),
       driverOpts: Object.keys(driversSeen).map(function (id) { return { id: id, name: userName[id] || id }; }).sort(byName),
       users: raw.users.map(function (u) { return { id: u.id, name: userName[u.id] || u.id, activeTo: u.activeTo, companyGroups: u.companyGroups || [] }; })
@@ -1340,8 +1381,14 @@
     // 車両ごとに「1日の最後に止まり、翌日そこから出発した場所」を調べ、同じ場所の車両をまとめて表示する
     function openCenters() {
       if (!current) return;
-      var bases = current.bases || {};
+      var C = current.center, R = C ? CONFIG.runs.center.radiusM : CONFIG.runs.baseRadiusM;
+      var bases = current.detected || current.bases || {};   // 車両ごとに自動で見つけた「夜に止めている場所」
       var groups = groupBases(bases);
+      // 決めたセンターがある時は、その近くの場所を先頭（＝センター）にする
+      if (C) {
+        groups.sort(function (a, b) { return (distM(a, C) <= R ? 0 : 1) - (distM(b, C) <= R ? 0 : 1) || b.devs.length - a.devs.length; });
+        if (!groups.length || distM(groups[0], C) > R) groups.unshift({ lat: C.lat, lon: C.lon, devs: [], fixed: true });
+      }
       var nameOf = {};
       current.vehicleOpts.forEach(function (d) { nameOf[d.id] = d.name; });
       var ran = {};   // 対象の車両：グループを選んでいればその全車両、選んでいなければ期間内に走った車両
@@ -1357,8 +1404,16 @@
       var mark = function (i) { return '<span class="tk-cmark' + (i === 0 ? ' main' : '') + '">' + (i === 0 ? 'センター' : '候補' + (i + 1)) + '</span>'; };
       var from = current.baseStart, to = current.dayStart;
 
-      var html = '<p class="tk-msub">' + md(from) + '〜' + md(to) + '（' + (CONFIG.baselineDays + 1) + '日間）の走行から、車両ごとに<b>1日の最後に止まり、翌日そこから出発した場所</b>を調べ、' +
-        CONFIG.runs.baseRadiusM + 'm以内の場所をまとめました。いちばん多くの車両が止まっている場所を「センター」としています。</p>';
+      var html = '';
+      if (C) {
+        html += '<div class="tk-cset"><b>設定したセンター：' + esc(C.name || '') + '</b>　' + esc(C.address || '') +
+          '　<a href="' + mapUrl(C) + '" target="_blank" rel="noopener">地図で見る</a>' +
+          '<div class="tk-msub">輸送回数は、全車両このセンター（' + R + 'm以内）を出て戻った回数で数えます。位置は住所から求めたものです。地図で位置がずれていないか確認してください。</div></div>';
+      } else if (CONFIG.runs.center && CONFIG.runs.center.address) {
+        html += '<p class="tk-mnote">設定したセンター（' + esc(CONFIG.runs.center.address) + '）の位置が住所から求められませんでした。車両ごとに自動で見つけた場所を使っています。</p>';
+      }
+      html += '<p class="tk-msub">' + md(from) + '〜' + md(to) + '（' + (CONFIG.baselineDays + 1) + '日間）の走行から、車両ごとに<b>1日の最後に止まり、翌日そこから出発した場所</b>を調べ、' +
+        CONFIG.runs.baseRadiusM + 'm以内の場所をまとめました。' + (C ? '設定したセンターの近く（' + R + 'm以内）の場所を「センター」としています。' : 'いちばん多くの車両が止まっている場所を「センター」としています。') + '</p>';
       if (!groups.length) {
         html += '<p class="tk-mnote">センターが見つかりませんでした。走行の記録（止まった場所）が少ないか、毎日違う場所に止めている可能性があります。</p>';
       } else {
@@ -1371,10 +1426,11 @@
         html += '<h3 class="tk-ch3">車両ごとの結果</h3><div class="tk-mtable-wrap"><table class="tk-mtable tk-ctable"><thead><tr><th>車両</th><th>止めている場所</th><th>その場所に止めた夜</th><th>センターからの距離</th></tr></thead><tbody>' +
           devIds.map(function (d) {
             var b = bases[d], i = gIdx[d];
-            var dist = b ? distM(b, groups[0]) : null;
+            var dist = b ? distM(b, C || groups[0]) : null;
+            var atC = C && current.bases && current.bases[d];   // 決めたセンターに夜止めた日の数
             return '<tr><td>' + esc(nameOf[d] || d) + '</td>' +
               '<td>' + (b ? mark(i) : '<span class="tk-none">' + (drove[d] ? '見つかりません' : '期間中の走行なし') + '</span>') + '</td>' +
-              '<td>' + (b ? b.nights + '夜 ／ ' + b.days + '日' : '–') + '</td>' +
+              '<td>' + (atC ? 'センターに ' + atC.nights + '夜 ／ ' + atC.days + '日' : b ? b.nights + '夜 ／ ' + b.days + '日' : '–') + '</td>' +
               '<td>' + (dist == null ? '–' : dist < 1000 ? Math.round(dist) + ' m' : (dist / 1000).toFixed(1) + ' km') + '</td></tr>';
           }).join('') + '</tbody></table></div>' +
           '<p class="tk-msub">「その場所に止めた夜」：調べた日のうち、1日の最後にその場所に止まった日の数です。「見つかりません」は、同じ場所に止めた夜が' + CONFIG.runs.minNights + '回未満の車両です。</p>';
@@ -1391,7 +1447,8 @@
       var put = function (list) {
         Array.prototype.forEach.call(document.querySelectorAll('#tk-modal-body .tk-addr'), function (td) {
           var g = groups[+td.dataset.g], a = list && list[+td.dataset.g];
-          td.textContent = a && a.formattedAddress ? a.formattedAddress : g.lat.toFixed(5) + ', ' + g.lon.toFixed(5);
+          td.textContent = (g.fixed ? '（設定した位置。夜に止めている車両なし）' : '') +
+            (a && a.formattedAddress ? a.formattedAddress : g.lat.toFixed(5) + ', ' + g.lon.toFixed(5));
         });
       };
       multiCall(api, [['GetAddresses', { coordinates: coords }]]).then(function (res) { put(res[0]); }, function () { put(null); });
@@ -1528,7 +1585,9 @@
       $('tk-reload').disabled = true;
       showMsg('データを取得しています…');
       var target = parseYmd($('tk-date').value);
-      loadRaw(api, state, target, $('tk-group').value, categoriesFor($('tk-group').value)).then(function (raw) {
+      Promise.all([loadRaw(api, state, target, $('tk-group').value, categoriesFor($('tk-group').value)), getCenter(api)]).then(function (both) {
+        var raw = both[0];
+        raw.center = both[1];
         current = aggregate(raw, $('tk-unit').value);
         current.unit = $('tk-unit').value;
         $('tk-period').textContent = periodText(raw, current.unknownKm);
@@ -1632,8 +1691,10 @@
       mrLoading = true;
       $('tk-mr-make').disabled = true; $('tk-mr-pdf').disabled = true;
       $('tk-mr-out').innerHTML = '';
-      loadMonthly(api, state, { from: from, toExcl: toExcl, prevFrom: prevFrom, groupId: gid, cats: categoriesFor(gid) }, function (s) { mrMsg(s); })
-        .then(function (raw) {
+      Promise.all([loadMonthly(api, state, { from: from, toExcl: toExcl, prevFrom: prevFrom, groupId: gid, cats: categoriesFor(gid) }, function (s) { mrMsg(s); }), getCenter(api)])
+        .then(function (both) {
+          var raw = both[0];
+          raw.center = both[1];
           monthly = aggregateMonthly(raw, unit, { from: from, toExcl: toExcl, prevFrom: prevFrom });
           monthly.fullMonth = fullMonth;
           var opt = $('tk-group').selectedOptions[0];
@@ -2191,6 +2252,7 @@
             { id: 'demo-g-west', name: '中部エリア', children: [{ id: 'demo-g-nagoya' }] },
             { id: 'demo-g-nagoya', name: '名古屋営業所', children: [] }
           ];
+          if (c[0] === 'GetCoordinates') return [{ x: 136.9013, y: 35.1704 }];   // 住所 → 位置（デモ：デモのセンター）
           if (c[0] === 'GetAddresses') return p.coordinates.map(function (q) {   // 住所（デモ）
             return { formattedAddress: q.y > 35.2 ? '愛知県名古屋市北区（デモ）' : '愛知県名古屋市中村区 ○○町1-2（デモ：センター）' };
           });

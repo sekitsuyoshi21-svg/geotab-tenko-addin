@@ -281,6 +281,9 @@
 #tenko .mr-table td.mr-cause { white-space: normal; min-width: 160px; }
 #tenko .mr-table td.mr-cause.bad { color: var(--tk-red); font-weight: 700; }
 #tenko .mr-none { color: #c0c7d1; }
+#tenko .mr-table tfoot.mr-total td { font-weight: 700; background: #eaf0f8; border-top: 2px solid var(--tk-navy); border-bottom: 0; }
+#tenko .mr-table tfoot.mr-total .mr-sub { font-weight: 400; }
+@media print { #tenko .mr-table tfoot.mr-total { display: table-row-group; } }
 #tenko .mr-foot { margin-top: 16px; border-top: 1px solid var(--tk-line); padding-top: 6px; font-size: 11px; color: var(--tk-gray); }
 #tenko .mr-foot p { margin: 1px 0; }
 

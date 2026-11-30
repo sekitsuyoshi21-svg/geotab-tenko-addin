@@ -1508,11 +1508,24 @@
           '<td' + (d && d.exceeded ? ' class="bad"' : '') + '>' + (d ? fmtDur(d.maxMin) + (d.exceeded ? '（休憩不足）' : '') : '–') + '</td>' +
           '<td>' + (d ? fmtDur(d.driveMin) : '–') + '</td></tr>';
       }
+      // 合計の行（運行日数・距離・回数の合計、期間の安全スコア、警報の内訳、最長の連続運転、運転時間の合計）
+      var driveTotal = 0, maxCont = 0;
+      e.driveByDay.forEach(function (d) { if (d) { driveTotal += d.driveMin; if (d.maxMin > maxCont) maxCont = d.maxMin; } });
+      var critAll = Object.keys(e.crit).sort(function (a, b) { return e.crit[b] - e.crit[a]; }).map(function (k) { return k + ' ' + e.crit[k] + '回'; }).join('・');
+      var foot = '<tr><td class="l">合計（運行 ' + e.activeDays + '日）</td><td>' + num(e.km) + '</td>' +
+        mainCats.map(function (c) { return '<td>' + e.c[c.key].cur + '</td>'; }).join('') +
+        (meCats.length ? '<td>' + meCats.reduce(function (a, c) { return a + e.c[c.key].cur; }, 0) + '</td>' : '') +
+        (m.hasScore ? '<td><b class="' + scoreCls(e.score) + '">' + (e.score == null ? '–' : e.score) + '</b></td>' +
+          '<td class="l mr-cause">' + (critAll || '<span class="mr-none">—</span>') + (e.lowDays ? '<div class="mr-sub">' + CONFIG.score.okScore + '点未満の日 ' + e.lowDays + '日</div>' : '') + '</td>' : '') +
+        '<td' + (e.driveOverDays ? ' class="bad"' : '') + '>' + (maxCont ? fmtDur(maxCont) : '–') + (e.driveOverDays ? '<div class="mr-sub">休憩不足 ' + e.driveOverDays + '日</div>' : '') + '</td>' +
+        '<td>' + (driveTotal ? fmtDur(driveTotal) : '–') + '</td></tr>';
       return '<section class="mr-sec"><h2>日ごとの記録</h2><table class="mr-table mr-num"><thead><tr><th class="l">日付</th><th>走行距離<br><small>km</small></th>' +
         mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回</small></th>'; }).join('') +
         (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
         (m.hasScore ? '<th>安全スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>スコアを下げた警報</small></th>' : '') +
-        '<th>最長の連続運転</th><th>運転時間<br><small>合計</small></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></section>';
+        '<th>最長の連続運転</th><th>運転時間<br><small>合計</small></th></tr></thead><tbody>' + rowsHtml + '</tbody>' +
+        '<tfoot class="mr-total">' + foot + '</tfoot></table>' +
+        '<p class="mr-note">合計の行の安全スコアは、期間全体の距離と警報で計算した点数です（日ごとの点数の平均ではありません）。</p></section>';
     }
 
     // 前の期間との差（矢印）。worseUp：増えると悪い項目

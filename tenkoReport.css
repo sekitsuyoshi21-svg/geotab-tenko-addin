@@ -281,6 +281,12 @@
 #tenko .mr-table td.mr-cause { white-space: normal; min-width: 160px; }
 #tenko .mr-table td.mr-cause.bad { color: var(--tk-red); font-weight: 700; }
 #tenko .mr-none { color: #c0c7d1; }
+/* センター（拠点）の確認 */
+#tenko .tk-cmark { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #eef1f5; color: var(--tk-gray); }
+#tenko .tk-cmark.main { background: var(--tk-blue); color: #fff; }
+#tenko .tk-ctable td, #tenko .tk-ctable th { text-align: left; }
+#tenko .tk-ctable td.tk-addr { white-space: normal; min-width: 240px; }
+#tenko .tk-ch3 { margin: 16px 0 0; font-size: 14px; color: var(--tk-navy); }
 #tenko .mr-table tfoot.mr-total td { font-weight: 700; background: #eaf0f8; border-top: 2px solid var(--tk-navy); border-bottom: 0; }
 #tenko .mr-table tfoot.mr-total .mr-sub { font-weight: 400; }
 @media print { #tenko .mr-table tfoot.mr-total { display: table-row-group; } }

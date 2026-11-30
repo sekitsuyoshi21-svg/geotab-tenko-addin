@@ -61,6 +61,12 @@
     //  odometerIds：オドメーター（ODO）の値を取るデータ。上から順に、値があるものを使う
     //   （DiagnosticOdometerAdjustmentId＝MyGeotab の車両画面と同じ「補正後」の値、DiagnosticOdometerId＝車両から読んだ値。単位はm）
     monthly: { maxDays: 31, odometerIds: ['DiagnosticOdometerAdjustmentId', 'DiagnosticOdometerId'], topN: 5 },
+    // 輸送回数：「拠点（センター）を出て、配送して、拠点に戻る」を1回と数える。
+    //  拠点は、ゾーンを使わずに走行記録から車両ごとに自動で見つける（夜に車両が止まっている場所＝毎日最後に止まった場所で一番多いところ）
+    //  baseRadiusM：拠点から何m以内に止まったら「拠点に戻った」とみなすか
+    //  minAwayKm：拠点を出てから戻るまでに、これ以上走った時だけ1回と数える（構内の移動や近くの給油などを除く）
+    //  gridDeg：拠点を見つける時に、止まった場所をまとめる網目の大きさ（0.002度＝約200m）
+    runs: { baseRadiusM: 300, minAwayKm: 10, gridDeg: 0.002, minNights: 2 },
     minDistanceKm: 20,        // 前日の走行距離がこれ未満なら「参考」扱い
     thresholds: {
       upRatio: 1.5,           // 前日の発生率が平均の1.5倍以上 → 増加
@@ -444,10 +450,29 @@
       });
     });
 
+    // 輸送回数（拠点に戻った回数）。拠点は前の期間も含めた走行から車両ごとに見つける
+    var rr = tripRuns(raw.trips, function (d) { return !!allowed[d]; }, tFrom);
+    fleet.runsByDay = zeros();
+    rr.runs.forEach(function (r) {
+      if (r.di < 0 || r.di >= nDays) return;
+      fleet.runsByDay[r.di]++;
+      var key = keyOf(r.devId, r.drv);
+      if (!key || !ents[key]) return;
+      (ents[key].runsByDay = ents[key].runsByDay || zeros())[r.di]++;
+    });
+
     var hasScore = raw.scoreRules.length > 0;
     var fuelKm = 0, fuelL = 0;
     var rows = Object.keys(ents).map(function (k) { return ents[k]; }).filter(function (e) { return e.km > 0; }).map(function (e) {
       e.activeDays = e.kmByDay.filter(function (km) { return km > 0; }).length;
+      // 輸送回数：合計、2回以上の日、1回の日（乗った車両の拠点が分からない時は null）
+      e.hasRuns = Object.keys(e.devs).some(function (d) { return rr.bases[d]; });
+      e.runsByDay = e.hasRuns ? (e.runsByDay || zeros()) : null;
+      if (e.hasRuns) {
+        e.runs = e.runsByDay.reduce(function (a, n) { return a + n; }, 0);
+        e.runDays2 = e.runsByDay.filter(function (n) { return n >= 2; }).length;
+        e.runDays1 = e.runsByDay.filter(function (n) { return n === 1; }).length;
+      }
       e.driveOverDays = 0; e.maxCont = 0;
       e.driveByDay = e.tripsByDay.map(function (list) {   // 日ごとの最長の連続運転と休憩不足（個人のレポート用）
         var d = continuousDrive(list);
@@ -478,6 +503,11 @@
     fleet.scoreByDay = fleet.kmByDay.map(function (km, i) { return hasScore && km > 0 ? scoreOf(fleet.pts.byDay[i], km) : null; });
     fleet.driveOverDays = rows.reduce(function (a, r) { return a + r.driveOverDays; }, 0);
     fleet.kpl = fuelL > 0 ? fuelKm / fuelL : null;
+    var runRows = rows.filter(function (r) { return r.hasRuns; });
+    fleet.hasRuns = runRows.length > 0;
+    fleet.runs = runRows.reduce(function (a, r) { return a + r.runs; }, 0);
+    fleet.runDays2 = runRows.reduce(function (a, r) { return a + r.runDays2; }, 0);
+    fleet.runDays1 = runRows.reduce(function (a, r) { return a + r.runDays1; }, 0);
     return { rows: rows, fleet: fleet, cats: catsUsed, nDays: nDays, hasScore: hasScore, unknownKm: unknownKm, unit: unit,
       from: p.from, toExcl: p.toExcl, prevFrom: p.prevFrom, devName: devName, userName: userName };
   }
@@ -545,6 +575,75 @@
       }
     });
     return { maxMin: max, exceeded: exceedAt !== null, exceedAt: exceedAt, driveMin: driveTotal };
+  }
+
+  // ===== 輸送回数 =========================================================
+  function distM(a, b) {   // 2点間のおおよその距離（m）
+    var k = Math.PI / 180, x = (b.lon - a.lon) * k * Math.cos((a.lat + b.lat) / 2 * k), y = (b.lat - a.lat) * k;
+    return Math.sqrt(x * x + y * y) * 6371000;
+  }
+  // trips：Trip の一覧、allowed(devId)：対象の車両か、t0：日の数え始め（0時）
+  // 戻り値 { bases: {車両ID: {lat, lon}}, runs: [{devId, drv, di, open}] }
+  //  di：t0 から数えた日（0〜）、open：その日のうちに拠点に戻らずに終わった回
+  function tripRuns(trips, allowed, t0) {
+    var C = CONFIG.runs, byDev = {}, out = { bases: {}, runs: [] };
+    trips.forEach(function (tr) {
+      var devId = idOf(tr.device);
+      if (!devId || !allowed(devId)) return;
+      var p = tr.stopPoint, s = new Date(tr.start).getTime();
+      if (isNaN(s)) return;
+      (byDev[devId] = byDev[devId] || []).push({ s: s, km: tr.distance || 0, drv: idOf(tr.driver),
+        stop: p && isFinite(p.y) && isFinite(p.x) && (p.x || p.y) ? { lat: p.y, lon: p.x } : null });
+    });
+    var dayOf = function (t) { return Math.floor((t - t0) / 86400000); };
+    Object.keys(byDev).forEach(function (devId) {
+      var list = byDev[devId].sort(function (a, b) { return a.s - b.s; });
+      // 拠点：毎日最後に止まった場所（夜に止めておく場所）で、一番多い網目
+      var last = {};
+      list.forEach(function (t) { if (t.stop) last[dayOf(t.s)] = t.stop; });
+      var cells = {};
+      Object.keys(last).forEach(function (d) {
+        var p = last[d], key = Math.round(p.lat / C.gridDeg) + ',' + Math.round(p.lon / C.gridDeg);
+        (cells[key] = cells[key] || []).push(p);
+      });
+      var best = null;
+      Object.keys(cells).forEach(function (k) { if (!best || cells[k].length > best.length) best = cells[k]; });
+      if (!best || best.length < C.minNights) return;
+      var base = { lat: best.reduce(function (a, p) { return a + p.lat; }, 0) / best.length,
+        lon: best.reduce(function (a, p) { return a + p.lon; }, 0) / best.length, nights: best.length, days: Object.keys(last).length };
+      out.bases[devId] = base;
+      // 回数：拠点を出て minAwayKm 以上走り、拠点（baseRadiusM 以内）に止まったら1回
+      var away = 0, day = null, drv = null;
+      var close = function () {   // 日の終わりに、拠点に戻らないまま配送していた分も1回と数える
+        if (day !== null && away >= C.minAwayKm) out.runs.push({ devId: devId, drv: drv, di: day, open: true });
+        away = 0;
+      };
+      list.forEach(function (t) {
+        var d = dayOf(t.s);
+        if (d !== day) { close(); day = d; }
+        away += t.km; drv = t.drv;
+        if (t.stop && distM(t.stop, base) <= C.baseRadiusM) {
+          if (away >= C.minAwayKm) out.runs.push({ devId: devId, drv: t.drv, di: d, open: false });
+          away = 0;
+        }
+      });
+      close();
+    });
+    return out;
+  }
+
+  // 車両ごとの拠点を、近いもの（baseRadiusM 以内）どうしでまとめる → センターの候補（車両の多い順）
+  function groupBases(bases) {
+    var R = CONFIG.runs.baseRadiusM, groups = [];
+    Object.keys(bases).sort(function (a, b) { return bases[b].nights - bases[a].nights; }).forEach(function (devId) {
+      var b = bases[devId];
+      var g = groups.filter(function (x) { return distM(x, b) <= R; })[0];
+      if (!g) { g = { lat: b.lat, lon: b.lon, devs: [] }; groups.push(g); }
+      g.devs.push(devId);
+      g.lat = (g.lat * (g.devs.length - 1) + b.lat) / g.devs.length;
+      g.lon = (g.lon * (g.devs.length - 1) + b.lon) / g.devs.length;
+    });
+    return groups.sort(function (a, b) { return b.devs.length - a.devs.length; });
   }
 
   // ===== 集計・判定 =======================================================
@@ -709,6 +808,17 @@
       return res.day == null && res.base == null && byDay.every(function (v) { return v == null; }) ? null : res;
     }
 
+    // 輸送回数（拠点に戻った回数）。拠点が見つからない車両は数えない（null）
+    var rr = tripRuns(raw.trips, inScope, t0);
+    var bases = rr.bases;
+    var runsByKey = {};
+    rr.runs.forEach(function (r) {
+      if (r.di < 0 || r.di >= nDays) return;
+      var key = keyOf(r.devId, r.drv);
+      if (!key) return;
+      (runsByKey[key] = runsByKey[key] || zeros())[r.di]++;
+    });
+
     var activeKeys = {};
     raw.categories.forEach(function (c) { activeKeys[c.key] = 1; });
     var hasScore = raw.scoreRules.length > 0;
@@ -722,6 +832,13 @@
           byDay: e.kmByDay.map(function (km, i) { return km > 0 ? scoreOf(e.pts.byDay[i], km) : null; })
         } : null;
         e.fuel = fuelOf(e);
+        // 輸送回数：前日と、7日間の運行した日の平均。この対象が乗った車両の拠点が分からない時は null
+        var hasBase = Object.keys(e.kmDevDay).some(function (d) { return rr.bases[d]; });
+        if (hasBase) {
+          var rb = runsByKey[e.id] || zeros(), nb = CONFIG.baselineDays, sumB = 0, daysB = 0;
+          for (var i = 0; i < nb; i++) { if (e.kmByDay[i] > 0) { sumB += rb[i]; daysB++; } }
+          e.runs = { day: rb[nb], base: daysB ? sumB / daysB : null, byDay: rb };
+        } else e.runs = null;
         return evaluate(e, activeKeys);
       })
       .sort(function (a, b) {
@@ -731,7 +848,7 @@
     var byName = function (a, b) { return String(a.name).localeCompare(String(b.name), 'ja'); };
     return {
       rows: rows, unknownKm: unknownKm, diag: diag, rules: raw.rules, baseStart: raw.baseStart, dayStart: raw.dayStart,
-      hasScore: hasScore,
+      hasScore: hasScore, bases: bases,
       vehicleOpts: raw.devices.map(function (d) { return { id: d.id, name: d.name || d.id }; }).sort(byName),
       driverOpts: Object.keys(driversSeen).map(function (id) { return { id: id, name: userName[id] || id }; }).sort(byName),
       users: raw.users.map(function (u) { return { id: u.id, name: userName[u.id] || u.id, activeTo: u.activeTo, companyGroups: u.companyGroups || [] }; })
@@ -1064,7 +1181,10 @@
           (lb.sub ? '<div class="tk-sublabel' + (lb.unknown ? ' unknown' : '') + '">' + (labelBy === 'driver' ? '車両：' : 'ドライバー：') + esc(lb.sub) + '</div>' : '') +
           '<div class="tk-km"><span class="lbl">前日</span><b>' + Math.round(r.dayKm).toLocaleString('ja-JP') + '</b> km</div>' +
           '<div class="tk-km"><span class="lbl">' + CONFIG.baselineDays + '日計</span><b>' + Math.round(r.baseKm).toLocaleString('ja-JP') + '</b> km' +
-          '<span class="avg">（平均 ' + Math.round(r.baseKm / CONFIG.baselineDays).toLocaleString('ja-JP') + 'km/日）</span></div></td>' +
+          '<span class="avg">（平均 ' + Math.round(r.baseKm / CONFIG.baselineDays).toLocaleString('ja-JP') + 'km/日）</span></div>' +
+          (r.runs ? '<div class="tk-km" title="拠点（夜に止めている場所）を出て、配送して、拠点に戻った回数"><span class="lbl">輸送</span><b>' + r.runs.day + '</b> 回' +
+            (r.runs.base != null ? '<span class="avg">（' + CONFIG.baselineDays + '日平均 ' + r.runs.base.toFixed(1) + '回）</span>' : '') + '</div>' : '') +
+          '</td>' +
           r.cats.filter(function (c) { return c.group !== 'me'; }).map(cellHtml).join('') + driveCellHtml(r) + scoreCellHtml(r) + fuelCellHtml(r) + meCellHtml(r) +
           '<td><span class="tk-badge ' + r.status + '">' + STATUS[r.status].label + '</span></td>' +
           '<td>' + changes + '</td>' +
@@ -1214,6 +1334,67 @@
       if ($('tk-modal-body').querySelector('.tk-mnote')) return;
       b.insertAdjacentHTML('afterend', '<p class="tk-mnote">自動で移動できませんでした。左のメニューから「ヒートマップダッシュボード」を開いてください（10分以内なら、この条件で表示されます）。</p>');
       b.disabled = true;
+    }
+
+    // ===== センター（拠点）の確認 ===========================================
+    // 車両ごとに「1日の最後に止まり、翌日そこから出発した場所」を調べ、同じ場所の車両をまとめて表示する
+    function openCenters() {
+      if (!current) return;
+      var bases = current.bases || {};
+      var groups = groupBases(bases);
+      var nameOf = {};
+      current.vehicleOpts.forEach(function (d) { nameOf[d.id] = d.name; });
+      var ran = {};   // 対象の車両：グループを選んでいればその全車両、選んでいなければ期間内に走った車両
+      if ($('tk-group').value) current.vehicleOpts.forEach(function (d) { ran[d.id] = 1; });
+      current.rows.forEach(function (r) { Object.keys(r.kmDevDay || {}).forEach(function (d) { ran[d] = 1; }); });
+      Object.keys(bases).forEach(function (d) { ran[d] = 1; });
+      var drove = {};
+      current.rows.forEach(function (r) { Object.keys(r.kmDevDay || {}).forEach(function (d) { drove[d] = 1; }); });
+      var devIds = Object.keys(ran).sort(function (a, b) { return String(nameOf[a] || a).localeCompare(String(nameOf[b] || b), 'ja'); });
+      var gIdx = {};
+      groups.forEach(function (g, i) { g.devs.forEach(function (d) { gIdx[d] = i; }); });
+      var mapUrl = function (p) { return 'https://www.google.com/maps?q=' + p.lat.toFixed(6) + ',' + p.lon.toFixed(6); };
+      var mark = function (i) { return '<span class="tk-cmark' + (i === 0 ? ' main' : '') + '">' + (i === 0 ? 'センター' : '候補' + (i + 1)) + '</span>'; };
+      var from = current.baseStart, to = current.dayStart;
+
+      var html = '<p class="tk-msub">' + md(from) + '〜' + md(to) + '（' + (CONFIG.baselineDays + 1) + '日間）の走行から、車両ごとに<b>1日の最後に止まり、翌日そこから出発した場所</b>を調べ、' +
+        CONFIG.runs.baseRadiusM + 'm以内の場所をまとめました。いちばん多くの車両が止まっている場所を「センター」としています。</p>';
+      if (!groups.length) {
+        html += '<p class="tk-mnote">センターが見つかりませんでした。走行の記録（止まった場所）が少ないか、毎日違う場所に止めている可能性があります。</p>';
+      } else {
+        html += '<div class="tk-mtable-wrap"><table class="tk-mtable tk-ctable"><thead><tr><th>場所</th><th>住所</th><th>車両</th><th>地図</th></tr></thead><tbody>' +
+          groups.map(function (g, i) {
+            return '<tr' + (i === 0 ? ' class="is-target"' : '') + '><td>' + mark(i) + '</td><td class="tk-addr" data-g="' + i + '">住所を取得中…</td>' +
+              '<td>' + g.devs.length + '台 ／ ' + devIds.length + '台</td>' +
+              '<td><a href="' + mapUrl(g) + '" target="_blank" rel="noopener">地図で見る</a></td></tr>';
+          }).join('') + '</tbody></table></div>';
+        html += '<h3 class="tk-ch3">車両ごとの結果</h3><div class="tk-mtable-wrap"><table class="tk-mtable tk-ctable"><thead><tr><th>車両</th><th>止めている場所</th><th>その場所に止めた夜</th><th>センターからの距離</th></tr></thead><tbody>' +
+          devIds.map(function (d) {
+            var b = bases[d], i = gIdx[d];
+            var dist = b ? distM(b, groups[0]) : null;
+            return '<tr><td>' + esc(nameOf[d] || d) + '</td>' +
+              '<td>' + (b ? mark(i) : '<span class="tk-none">' + (drove[d] ? '見つかりません' : '期間中の走行なし') + '</span>') + '</td>' +
+              '<td>' + (b ? b.nights + '夜 ／ ' + b.days + '日' : '–') + '</td>' +
+              '<td>' + (dist == null ? '–' : dist < 1000 ? Math.round(dist) + ' m' : (dist / 1000).toFixed(1) + ' km') + '</td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<p class="tk-msub">「その場所に止めた夜」：調べた日のうち、1日の最後にその場所に止まった日の数です。「見つかりません」は、同じ場所に止めた夜が' + CONFIG.runs.minNights + '回未満の車両です。</p>';
+      }
+      chartRow = null;
+      $('tk-modal-title').textContent = 'センター（拠点）の確認' + ($('tk-group').value ? '　' + ($('tk-group').selectedOptions[0].textContent || '').replace(/^[\s　]+/, '') : '');
+      $('tk-modal-body').innerHTML = html;
+      $('tk-modal').hidden = false;
+      $('tk-modal-close').focus();
+
+      // 住所（MyGeotab の住所検索）。取れなければ緯度・経度を表示
+      if (!groups.length) return;
+      var coords = groups.map(function (g) { return { x: g.lon, y: g.lat }; });
+      var put = function (list) {
+        Array.prototype.forEach.call(document.querySelectorAll('#tk-modal-body .tk-addr'), function (td) {
+          var g = groups[+td.dataset.g], a = list && list[+td.dataset.g];
+          td.textContent = a && a.formattedAddress ? a.formattedAddress : g.lat.toFixed(5) + ', ' + g.lon.toFixed(5);
+        });
+      };
+      multiCall(api, [['GetAddresses', { coordinates: coords }]]).then(function (res) { put(res[0]); }, function () { put(null); });
     }
 
     var RULE_HINT = /ブレーキ|制動|加速|発進|速度|スピード|brak|accel|jackrabbit|speed/i;
@@ -1378,6 +1559,7 @@
       });
       head.push('最長の連続運転(分)', '連続運転の判定');
       head.push('安全スコア(前日)', '安全スコア(' + CONFIG.baselineDays + '日)', '燃費km/L(前日)', '燃費km/L(' + CONFIG.baselineDays + '日平均)');
+      head.push('輸送回数(前日)', '輸送回数(' + CONFIG.baselineDays + '日平均)');
       head.push('判定', '確認した変化', '点呼コメント', '確認済');
       var lines = [head];
       filteredRows().forEach(function (r) {
@@ -1392,6 +1574,7 @@
         var fx = function (v) { return v == null ? '' : v.toFixed(2); };
         line.push(r.score ? r.score.day : '', r.score && r.score.base != null ? r.score.base : '',
           r.fuel ? fx(r.fuel.day) : '', r.fuel ? fx(r.fuel.base) : '');
+        line.push(r.runs ? r.runs.day : '', r.runs && r.runs.base != null ? r.runs.base.toFixed(1) : '');
         line.push(STATUS[r.status].label, r.changes.map(function (c) { return c.text; }).join(' / '), n.comment, n.checked ? '済' : '');
         lines.push(line);
       });
@@ -1486,17 +1669,19 @@
       v.person = e;
       v.fleet = { km: e.km, prevKm: e.prevKm, kmByDay: e.kmByDay, c: e.c, pts: e.pts,
         score: e.score, prevScore: e.prevScore, driveOverDays: e.driveOverDays, kpl: e.kpl,
+        hasRuns: !!e.hasRuns, runs: e.runs, runDays2: e.runDays2, runDays1: e.runDays1,
         scoreByDay: e.kmByDay.map(function (km, i) { return base.hasScore && km > 0 ? scoreOf(e.pts.byDay[i], km) : null; }) };
       return v;
     }
     // 個人のレポート：日ごとの表
     function mrDailyHtml(m) {
       var e = m.person, mainCats = m.cats.filter(function (c) { return c.group !== 'me'; }), meCats = m.cats.filter(function (c) { return c.group === 'me'; });
-      var rowsHtml = '';
+      var rowsHtml = '', R = !!e.hasRuns;
       for (var i = 0; i < m.nDays; i++) {
         var day = addDays(m.from, i), km = e.kmByDay[i], d = e.driveByDay[i], sc = m.fleet.scoreByDay[i];
         var lbl = '<td class="l">' + md(day) + '（' + WEEK[day.getDay()] + '）</td>';
-        if (!(km > 0)) { rowsHtml += '<tr class="mr-off">' + lbl + '<td colspan="' + (3 + mainCats.length + (meCats.length ? 1 : 0) + (m.hasScore ? 2 : 0)) + '" class="l">運行なし</td></tr>'; continue; }
+        if (!(km > 0)) { rowsHtml += '<tr class="mr-off">' + lbl + (R ? '<td>0</td>' : '') + '<td colspan="' + (3 + mainCats.length + (meCats.length ? 1 : 0) + (m.hasScore ? 2 : 0)) + '" class="l">運行なし</td></tr>'; continue; }
+        lbl += R ? '<td><b>' + e.runsByDay[i] + '</b></td>' : '';
         // スコアが下がった原因：その日の危険度の高い警報の種類と回数（多い順）
         var cb = e.critByDay[i];
         var cause = Object.keys(cb).sort(function (a, b) { return cb[b] - cb[a]; }).map(function (k) { return k + ' ' + cb[k] + '回'; }).join('・');
@@ -1512,14 +1697,17 @@
       var driveTotal = 0, maxCont = 0;
       e.driveByDay.forEach(function (d) { if (d) { driveTotal += d.driveMin; if (d.maxMin > maxCont) maxCont = d.maxMin; } });
       var critAll = Object.keys(e.crit).sort(function (a, b) { return e.crit[b] - e.crit[a]; }).map(function (k) { return k + ' ' + e.crit[k] + '回'; }).join('・');
-      var foot = '<tr><td class="l">合計（運行 ' + e.activeDays + '日）</td><td>' + num(e.km) + '</td>' +
+      var foot = '<tr><td class="l">合計（運行 ' + e.activeDays + '日）</td>' +
+        (R ? '<td>' + e.runs + '<div class="mr-sub">2回の日 ' + e.runDays2 + '・1回の日 ' + e.runDays1 + '</div></td>' : '') +
+        '<td>' + num(e.km) + '</td>' +
         mainCats.map(function (c) { return '<td>' + e.c[c.key].cur + '</td>'; }).join('') +
         (meCats.length ? '<td>' + meCats.reduce(function (a, c) { return a + e.c[c.key].cur; }, 0) + '</td>' : '') +
         (m.hasScore ? '<td><b class="' + scoreCls(e.score) + '">' + (e.score == null ? '–' : e.score) + '</b></td>' +
           '<td class="l mr-cause">' + (critAll || '<span class="mr-none">—</span>') + (e.lowDays ? '<div class="mr-sub">' + CONFIG.score.okScore + '点未満の日 ' + e.lowDays + '日</div>' : '') + '</td>' : '') +
         '<td' + (e.driveOverDays ? ' class="bad"' : '') + '>' + (maxCont ? fmtDur(maxCont) : '–') + (e.driveOverDays ? '<div class="mr-sub">休憩不足 ' + e.driveOverDays + '日</div>' : '') + '</td>' +
         '<td>' + (driveTotal ? fmtDur(driveTotal) : '–') + '</td></tr>';
-      return '<section class="mr-sec"><h2>日ごとの記録</h2><table class="mr-table mr-num"><thead><tr><th class="l">日付</th><th>走行距離<br><small>km</small></th>' +
+      return '<section class="mr-sec"><h2>日ごとの記録</h2><table class="mr-table mr-num"><thead><tr><th class="l">日付</th>' +
+        (R ? '<th>輸送回数<br><small>回</small></th>' : '') + '<th>走行距離<br><small>km</small></th>' +
         mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回</small></th>'; }).join('') +
         (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
         (m.hasScore ? '<th>安全スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>スコアを下げた警報</small></th>' : '') +
@@ -1658,6 +1846,7 @@
           var cc = F.c[c.key];
           return kpi(esc(c.label), cc.cur + '<small>回</small><em>' + fmt1(rate(cc.cur, F.km)) + '/100km</em>', diffHtml(rate(cc.cur, F.km), rate(cc.prev, F.prevKm), 1, true, ''));
         }).join('') +
+        (F.hasRuns ? kpi('輸送回数', F.runs + '<small>回</small>', '<span class="mr-diff">2回の日 ' + F.runDays2 + '・1回の日 ' + F.runDays1 + (P ? '' : '（のべ）') + '</span>') : '') +
         kpi('休憩不足（4時間超）', F.driveOverDays + '<small>日（のべ）</small>', '') +
         (isDev ? kpi('平均燃費', (F.kpl == null ? '–' : F.kpl.toFixed(2)) + '<small>km/L</small>', '') : '') +
         '</div></section>';
@@ -1672,6 +1861,7 @@
       var th = '<th class="l">' + (isDev ? '車両' : 'ドライバー') + '</th>' +
         (isDev ? '<th>ODO 開始<br><small>' + md(m.from) + ' 0:00</small></th><th>ODO 終了<br><small>' + md(last) + ' 24:00</small></th><th>ODO差<br><small>km</small></th>' : '') +
         '<th>走行距離<br><small>km</small></th><th>運行<br><small>日数</small></th>' +
+        (F.hasRuns || monthly.fleet.hasRuns ? '<th>輸送回数<br><small>回（2回/1回の日）</small></th>' : '') +
         mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回（/100km）</small></th>'; }).join('') +
         (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
         '<th>休憩不足<br><small>日数</small></th>' +
@@ -1683,6 +1873,7 @@
         return '<tr><td class="l"><b>' + esc(r.name) + '</b>' + (sub.length ? '<div class="mr-sub">' + esc(sub.slice(0, 3).join('、') + (sub.length > 3 ? ' ほか' + (sub.length - 3) : '')) + '</div>' : '') + '</td>' +
           (isDev ? '<td>' + num(r.odoStart) + '</td><td>' + num(r.odoEnd) + '</td><td>' + num(odoDiff) + '</td>' : '') +
           '<td>' + num(r.km) + '</td><td>' + r.activeDays + '</td>' +
+          (F.hasRuns || monthly.fleet.hasRuns ? '<td>' + (r.hasRuns ? r.runs + ' <small>(' + r.runDays2 + '/' + r.runDays1 + ')</small>' : '–') + '</td>' : '') +
           mainCats.map(function (c) { var n = r.c[c.key].cur; return '<td>' + n + ' <small>(' + fmt1(rate(n, r.km)) + ')</small></td>'; }).join('') +
           (meCats.length ? '<td>' + meCats.reduce(function (a, c) { return a + r.c[c.key].cur; }, 0) + '</td>' : '') +
           '<td' + (r.driveOverDays ? ' class="bad"' : '') + '>' + r.driveOverDays + '</td>' +
@@ -1724,6 +1915,7 @@
 
       h += '<footer class="mr-foot"><p>※急ブレーキ・急加速・速度超過は、点呼支援レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
         (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見は1日10回まで・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
+        (monthly.fleet.hasRuns ? '<p>※輸送回数：拠点（車両を夜に止めている場所。走行記録から自動で判定）を出て' + CONFIG.runs.minAwayKm + 'km以上走り、拠点に戻った回数です。その日のうちに拠点に戻らなかった配送も1回と数えます。</p>' : '') +
         '<p>※休憩不足：1日の中で連続運転が4時間を超え、合計30分以上（1回10分以上）の休憩がなかった日の数です。</p>' +
         '<p>※数値は確認の補助です。走行条件（道路・天候・積載など）も踏まえて管理者が判断してください。</p></footer></article>';
       $('tk-mr-out').innerHTML = h;
@@ -1741,6 +1933,7 @@
 
     function bindUi() {
       $('tk-monthly').addEventListener('click', openMonthly);
+      $('tk-centers').addEventListener('click', openCenters);
       $('tk-mr-back').addEventListener('click', closeMonthly);
       $('tk-mr-make').addEventListener('click', makeMonthly);
       $('tk-mr-pdf').addEventListener('click', printMonthly);
@@ -1934,8 +2127,15 @@
           // 前日だけ連続運転が4時間を超える人（デモ）：高橋は休憩なしで4時間40分、渡辺は8分の停車だけで4時間12分
           if (isTarget && i === 3) plan = [[7, 30, 12, 10, 0.6], [13, 10, 16, 0, 0.4]];
           if (isTarget && i === 6) plan = [[7, 0, 9, 30, 0.35], [9, 38, 11, 20, 0.3], [12, 30, 15, 0, 0.35]];
-          plan.forEach(function (pl) {
-            out.trips.push({ device: dev, driver: drv, start: at(pl[0], pl[1]).toISOString(), stop: at(pl[2], pl[3]).toISOString(), distance: km * pl[4] });
+          // 止まった場所（デモ）：拠点は車両ごと。普段は「配送先→拠点→配送先→拠点」の2回転、5日に1日くらいは1回で終わる
+          // ほとんどの車両は同じセンター（少しずつ違う位置に止める）。車両6だけは別の場所（ドライバーの自宅など）に止めている想定
+          var base = i === 6 ? { y: 35.2512, x: 136.9534 } : { y: 35.1702 + (i % 3) * 0.0004, x: 136.9011 + (i % 2) * 0.0005 };
+          var single = rng() < 0.2 || plan.length < 4;
+          plan.forEach(function (pl, j) {
+            var home = j === plan.length - 1 || (!single && j === 1);
+            var stop = home ? base : { y: base.y + 0.08 + j * 0.02, x: base.x + 0.1 - j * 0.03 };
+            out.trips.push({ device: dev, driver: drv, start: at(pl[0], pl[1]).toISOString(), stop: at(pl[2], pl[3]).toISOString(), distance: km * pl[4],
+              stopPoint: { x: stop.x, y: stop.y } });
           });
           Object.keys(ruleOf).forEach(function (k) {
             var base = p.base[k] != null ? p.base[k] : ME_BASE[k];
@@ -1991,6 +2191,9 @@
             { id: 'demo-g-west', name: '中部エリア', children: [{ id: 'demo-g-nagoya' }] },
             { id: 'demo-g-nagoya', name: '名古屋営業所', children: [] }
           ];
+          if (c[0] === 'GetAddresses') return p.coordinates.map(function (q) {   // 住所（デモ）
+            return { formattedAddress: q.y > 35.2 ? '愛知県名古屋市北区（デモ）' : '愛知県名古屋市中村区 ○○町1-2（デモ：センター）' };
+          });
           if (p.typeName === 'Trip') return pick(data.trips);
           if (p.typeName === 'Device') return people.map(function (x, i) { return { id: 'demo-d' + i, name: x.plate }; })
             .filter(function (d) { return inGroup(d.id, gs); });

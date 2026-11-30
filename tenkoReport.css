@@ -192,3 +192,14 @@
 #tenko .tk-drive-flag { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 700; color: var(--tk-red); background: var(--tk-red-bg); border: 1px solid #f3c2c2; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 #tenko .tk-drive-okflag { display: inline-block; margin-top: 3px; font-size: 11px; color: var(--tk-green); white-space: nowrap; }
 #tenko .tk-drive.na { color: var(--tk-gray); }
+/* 連続運転時間の欄を、ほかのルール（見出し＋プルダウン）と同じ大きさにそろえる */
+#tenko .tk-drive-rule { gap: 3px; min-width: 0; padding: 0; flex: 0 0 auto; }
+#tenko .tk-drive-rule-title { font-size: 13px; font-weight: 600; color: #2d3a4b; }
+#tenko .tk-drive-rule-body { box-sizing: border-box; font-size: 14px; font-weight: 400; line-height: normal; padding: 5px 8px; border: 1px solid #c5cfdc; border-radius: 6px; background: #fff; color: #1c2533;
+  width: 230px; min-width: 200px; max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+#tenko .tk-drive-rule .tk-rule-count { font-weight: 400; color: var(--tk-gray); }
+#tenko .tk-drive-rule .tk-rule-count.tk-drive-over { color: var(--tk-red); font-weight: 700; }
+#tenko .tk-drive-rule-body { padding: 6px 8px; } /* プルダウンと同じ高さ（33px）にするため */
+/* ルールのプルダウンと連続運転時間の欄を、すべて同じ幅にそろえる */
+#tenko .tk-rulebar-body select, #tenko .tk-drive-rule-body { width: 250px; min-width: 250px; max-width: 250px; }
+#tenko .tk-drive-rule { width: 250px; }

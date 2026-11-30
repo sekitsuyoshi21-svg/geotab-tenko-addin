@@ -350,7 +350,7 @@
       if (!ents[key]) {
         ents[key] = { id: key, name: unit === 'driver' ? (userName[key] || key) : (devName[key] || key),
           km: 0, prevKm: 0, kmByDay: zeros(), tripsByDay: lists(), c: newCounts(true),
-          pts: { cur: 0, prev: 0, byDay: zeros() }, crit: {}, devs: {}, drvs: {} };
+          pts: { cur: 0, prev: 0, byDay: zeros() }, crit: {}, critByDay: lists().map(function () { return {}; }), devs: {}, drvs: {} };
       }
       return ents[key];
     };
@@ -407,7 +407,11 @@
         if (!key) return;
         var e = ent(key);
         e.pts[s] += r.w;
-        if (s === 'cur') { e.pts.byDay[di] += r.w; e.crit[r.label] = (e.crit[r.label] || 0) + 1; }
+        if (s === 'cur') {
+          e.pts.byDay[di] += r.w;
+          e.crit[r.label] = (e.crit[r.label] || 0) + 1;
+          e.critByDay[di][r.label] = (e.critByDay[di][r.label] || 0) + 1;   // 日ごとの内訳（スコアが下がった原因）
+        }
       });
     });
 
@@ -1460,18 +1464,22 @@
       for (var i = 0; i < m.nDays; i++) {
         var day = addDays(m.from, i), km = e.kmByDay[i], d = e.driveByDay[i], sc = m.fleet.scoreByDay[i];
         var lbl = '<td class="l">' + md(day) + '（' + WEEK[day.getDay()] + '）</td>';
-        if (!(km > 0)) { rowsHtml += '<tr class="mr-off">' + lbl + '<td colspan="' + (3 + mainCats.length + (meCats.length ? 1 : 0) + (m.hasScore ? 1 : 0)) + '" class="l">運行なし</td></tr>'; continue; }
-        rowsHtml += '<tr>' + lbl + '<td>' + num(km) + '</td>' +
+        if (!(km > 0)) { rowsHtml += '<tr class="mr-off">' + lbl + '<td colspan="' + (3 + mainCats.length + (meCats.length ? 1 : 0) + (m.hasScore ? 2 : 0)) + '" class="l">運行なし</td></tr>'; continue; }
+        // スコアが下がった原因：その日の危険度の高い警報の種類と回数（多い順）
+        var cb = e.critByDay[i];
+        var cause = Object.keys(cb).sort(function (a, b) { return cb[b] - cb[a]; }).map(function (k) { return k + ' ' + cb[k] + '回'; }).join('・');
+        rowsHtml += '<tr' + (sc != null && sc < CONFIG.score.okScore ? ' class="mr-low"' : '') + '>' + lbl + '<td>' + (km < 1 ? '1未満' : num(km)) + '</td>' +
           mainCats.map(function (c) { var n = e.c[c.key].byDay[i]; return '<td' + (n ? ' class="hit"' : '') + '>' + n + '</td>'; }).join('') +
           (meCats.length ? '<td>' + meCats.reduce(function (a, c) { return a + e.c[c.key].byDay[i]; }, 0) + '</td>' : '') +
-          (m.hasScore ? '<td><b class="' + scoreCls(sc) + '">' + (sc == null ? '–' : sc) + '</b></td>' : '') +
+          (m.hasScore ? '<td><b class="' + scoreCls(sc) + '">' + (sc == null ? '–' : sc) + '</b></td>' +
+            '<td class="l mr-cause' + (sc != null && sc < CONFIG.score.okScore ? ' bad' : '') + '">' + (cause || '<span class="mr-none">—</span>') + '</td>' : '') +
           '<td' + (d && d.exceeded ? ' class="bad"' : '') + '>' + (d ? fmtDur(d.maxMin) + (d.exceeded ? '（休憩不足）' : '') : '–') + '</td>' +
           '<td>' + (d ? fmtDur(d.driveMin) : '–') + '</td></tr>';
       }
       return '<section class="mr-sec"><h2>日ごとの記録</h2><table class="mr-table mr-num"><thead><tr><th class="l">日付</th><th>走行距離<br><small>km</small></th>' +
         mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回</small></th>'; }).join('') +
         (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
-        (m.hasScore ? '<th>安全スコア<br><small>点</small></th>' : '') +
+        (m.hasScore ? '<th>安全スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>危険度の高い警報</small></th>' : '') +
         '<th>最長の連続運転</th><th>運転時間<br><small>合計</small></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></section>';
     }
 

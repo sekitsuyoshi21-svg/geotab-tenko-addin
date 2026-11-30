@@ -277,6 +277,10 @@
 #tenko .mr-head p.mr-who { font-size: 13px; font-weight: 700; color: #1c2533; }
 #tenko .mr-table tr.mr-off td { color: #9aa4b1; background: #fafbfd; }
 #tenko .mr-table td.hit { color: var(--tk-red); font-weight: 700; }
+#tenko .mr-table tr.mr-low td { background: #fff6f5; }
+#tenko .mr-table td.mr-cause { white-space: normal; min-width: 160px; }
+#tenko .mr-table td.mr-cause.bad { color: var(--tk-red); font-weight: 700; }
+#tenko .mr-none { color: #c0c7d1; }
 #tenko .mr-foot { margin-top: 16px; border-top: 1px solid var(--tk-line); padding-top: 6px; font-size: 11px; color: var(--tk-gray); }
 #tenko .mr-foot p { margin: 1px 0; }
 

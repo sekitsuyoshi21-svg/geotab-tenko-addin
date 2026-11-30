@@ -790,9 +790,11 @@
       var D = CONFIG.drive;
       var driveRows = filteredRows().filter(function (r) { return r.drive; });
       var driveOver = driveRows.filter(function (r) { return r.drive.exceeded; }).length;
-      mainHtml += '<div class="tk-drive-rule" title="改善基準告示：連続運転は4時間まで。4時間ごとに合計30分以上の休憩（1回おおむね10分以上なら分割可）">' +
+      // 見た目はほかのルール（label＋プルダウン）とそろえる。詳しい条件はマウスを乗せると出る説明に
+      mainHtml += '<div class="tk-drive-rule" title="改善基準告示：連続運転は' + (D.limitMin / 60) + '時間まで。' + (D.limitMin / 60) + '時間ごとに合計' + D.breakTotalMin +
+        '分以上の休憩が必要です（1回' + D.breakUnitMin + '分以上の休憩は合算します。' + D.breakUnitMin + '分未満の停車は休憩に数えません）">' +
         '<span class="tk-drive-rule-title">連続運転時間</span>' +
-        '<span class="tk-drive-rule-body">' + (D.limitMin / 60) + '時間ごとに合計' + D.breakTotalMin + '分以上の休憩（1回' + D.breakUnitMin + '分以上）</span>' +
+        '<span class="tk-drive-rule-body">' + (D.limitMin / 60) + '時間ごとに休憩' + D.breakTotalMin + '分以上</span>' +
         '<span class="tk-rule-count' + (driveOver ? ' tk-drive-over' : '') + '">前日 休憩不足 ' + driveOver + '件 ／ ' + driveRows.length + '件中</span></div>';
       var meDiag = current.diag.filter(function (d) { return d.group === 'me'; });
       var hasMe = CONFIG.categories.some(function (c) { return c.group === 'me'; });

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>点呼支援レポート</title>
-  <link rel="stylesheet" href="tenkoReport.css?v=20261130m">
+  <link rel="stylesheet" href="tenkoReport.css?v=20261130p">
 </head>
 <body>
 <div id="tenko">
@@ -112,6 +112,7 @@
       </span>
       <label class="tk-checkopt"><span><input type="checkbox" id="tk-mr-notes"> 点呼の確認記録を含める</span></label>
       <button type="button" id="tk-mr-make" class="tk-btn tk-primary">作成</button>
+      <label>対象（作成後に選べます）<select id="tk-mr-who" class="tk-wide" disabled><option value="">全体</option></select></label>
       <span class="tk-spacer"></span>
       <button type="button" id="tk-mr-pdf" class="tk-btn tk-primary" disabled>PDFで保存（印刷）</button>
     </div>
@@ -132,6 +133,6 @@
     </div>
   </div>
 </div>
-<script src="tenkoReport.js?v=20261130m"></script>
+<script src="tenkoReport.js?v=20261130p"></script>
 </body>
 </html>

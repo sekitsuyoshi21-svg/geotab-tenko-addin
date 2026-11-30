@@ -274,6 +274,9 @@
 #tenko .mr-table.mr-narrow { width: auto; min-width: 360px; }
 #tenko .mr-sub { font-size: 11px; color: var(--tk-gray); white-space: normal; }
 #tenko .mr-kv { margin: 4px 0 6px; }
+#tenko .mr-head p.mr-who { font-size: 13px; font-weight: 700; color: #1c2533; }
+#tenko .mr-table tr.mr-off td { color: #9aa4b1; background: #fafbfd; }
+#tenko .mr-table td.hit { color: var(--tk-red); font-weight: 700; }
 #tenko .mr-foot { margin-top: 16px; border-top: 1px solid var(--tk-line); padding-top: 6px; font-size: 11px; color: var(--tk-gray); }
 #tenko .mr-foot p { margin: 1px 0; }
 

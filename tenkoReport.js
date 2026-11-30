@@ -599,7 +599,8 @@
       if (!devId || !allowed(devId)) return;
       var p = tr.stopPoint, s = new Date(tr.start).getTime();
       if (isNaN(s)) return;
-      (byDev[devId] = byDev[devId] || []).push({ s: s, km: tr.distance || 0, drv: idOf(tr.driver),
+      var e = tr.stop ? new Date(tr.stop).getTime() : s;
+      (byDev[devId] = byDev[devId] || []).push({ s: s, e: isNaN(e) ? s : e, km: tr.distance || 0, drv: idOf(tr.driver),
         stop: p && isFinite(p.y) && isFinite(p.x) && (p.x || p.y) ? { lat: p.y, lon: p.x } : null });
     });
     var dayOf = function (t) { return Math.floor((t - t0) / 86400000); };
@@ -648,7 +649,7 @@
         away += t.km; drv = t.drv;
         var atBase = !!(t.stop && distM(t.stop, base) <= radius);
         if (atBase) {
-          if (fromBase && away >= C.minAwayKm) out.runs.push({ devId: devId, drv: t.drv, di: d, open: false });
+          if (fromBase && away >= C.minAwayKm) out.runs.push({ devId: devId, drv: t.drv, di: d, open: false, at: t.e });   // at：拠点に着いた時刻
           away = 0; fromBase = true;   // 拠点に着いた：次の外出は拠点から
         }
         lastAtBase = atBase;
@@ -854,12 +855,19 @@
     // 輸送回数（拠点に戻った回数）。拠点が見つからない車両は数えない（null）
     var rr = tripRuns(raw.trips, inScope, t0, raw.centerOf);
     var bases = rr.bases, detected = rr.detected, center = raw.centerOf ? raw.center : null;
-    var runsByKey = {};
+    // runsByKey：輸送回数（戻らずに終わった回も含む）、backByKey：センター（拠点）に戻った回数、
+    // backAt：前日にセンターに戻った時刻、openDay：前日、拠点に戻らないまま終わった配送があったか
+    var runsByKey = {}, backByKey = {}, backAt = {}, openDay = {};
     rr.runs.forEach(function (r) {
       if (r.di < 0 || r.di >= nDays) return;
       var key = keyOf(r.devId, r.drv);
       if (!key) return;
       (runsByKey[key] = runsByKey[key] || zeros())[r.di]++;
+      if (!r.open) (backByKey[key] = backByKey[key] || zeros())[r.di]++;
+      if (r.di === nDays - 1) {
+        if (r.open) openDay[key] = 1;
+        else (backAt[key] = backAt[key] || []).push(r.at);
+      }
     });
 
     var activeKeys = {};
@@ -880,7 +888,12 @@
         if (hasBase) {
           var rb = runsByKey[e.id] || zeros(), nb = CONFIG.baselineDays, sumB = 0, daysB = 0;
           for (var i = 0; i < nb; i++) { if (e.kmByDay[i] > 0) { sumB += rb[i]; daysB++; } }
-          e.runs = { day: rb[nb], base: daysB ? sumB / daysB : null, byDay: rb };
+          var bb = backByKey[e.id] || zeros(), sumBk = 0;
+          for (var j = 0; j < nb; j++) { if (e.kmByDay[j] > 0) sumBk += bb[j]; }
+          var fixedC = Object.keys(e.kmDevDay).some(function (d) { return rr.bases[d] && rr.bases[d].fixed; });
+          e.runs = { day: rb[nb], base: daysB ? sumB / daysB : null, byDay: rb,
+            back: bb[nb], backBase: daysB ? sumBk / daysB : null, backByDay: bb,
+            backAt: (backAt[e.id] || []).sort(function (a, b) { return a - b; }), open: !!openDay[e.id], fixed: fixedC };
         } else e.runs = null;
         return evaluate(e, activeKeys);
       })
@@ -1065,6 +1078,19 @@
       });
     }
 
+    // センター帰着の列：前日にセンター（拠点）に戻った回数と時刻、7日間の平均
+    function backCellHtml(r) {
+      var x = r.runs;
+      if (!x) return '<td class="tk-back na" title="センター（夜に止めている場所）が分からないため数えられません">—</td>';
+      var hm = function (t) { var d = new Date(t); return d.getHours() + ':' + pad(d.getMinutes()); };
+      var place = x.fixed ? CONFIG.runs.center.name : '拠点（夜に止めている場所）';
+      return '<td class="tk-back" title="' + esc(place) + 'を出て' + CONFIG.runs.minAwayKm + 'km以上走り、戻ってきた回数（輸送回数 ' + x.day + '回）">' +
+        '<div class="cnt">' + x.back + '<small>回</small></div>' +
+        (x.backAt.length ? '<div class="tk-back-at">' + x.backAt.map(hm).join('・') + '</div>' : '') +
+        '<div class="rate">' + CONFIG.baselineDays + '日平均 ' + (x.backBase == null ? '–' : x.backBase.toFixed(1)) + '回</div>' +
+        (x.open ? '<div class="tk-back-open">戻らず終了あり</div>' : '') + '</td>';
+    }
+
     // 安全スコアの列（前日と7日間。ヒートマップダッシュボードと同じ計算）
     function scoreCellHtml(r) {
       var s = r.score;
@@ -1225,10 +1251,8 @@
           '<div class="tk-km"><span class="lbl">前日</span><b>' + Math.round(r.dayKm).toLocaleString('ja-JP') + '</b> km</div>' +
           '<div class="tk-km"><span class="lbl">' + CONFIG.baselineDays + '日計</span><b>' + Math.round(r.baseKm).toLocaleString('ja-JP') + '</b> km' +
           '<span class="avg">（平均 ' + Math.round(r.baseKm / CONFIG.baselineDays).toLocaleString('ja-JP') + 'km/日）</span></div>' +
-          (r.runs ? '<div class="tk-km" title="拠点（夜に止めている場所）を出て、配送して、拠点に戻った回数"><span class="lbl">輸送</span><b>' + r.runs.day + '</b> 回' +
-            (r.runs.base != null ? '<span class="avg">（' + CONFIG.baselineDays + '日平均 ' + r.runs.base.toFixed(1) + '回）</span>' : '') + '</div>' : '') +
           '</td>' +
-          r.cats.filter(function (c) { return c.group !== 'me'; }).map(cellHtml).join('') + driveCellHtml(r) + scoreCellHtml(r) + fuelCellHtml(r) + meCellHtml(r) +
+          r.cats.filter(function (c) { return c.group !== 'me'; }).map(cellHtml).join('') + driveCellHtml(r) + backCellHtml(r) + scoreCellHtml(r) + fuelCellHtml(r) + meCellHtml(r) +
           '<td><span class="tk-badge ' + r.status + '">' + STATUS[r.status].label + '</span></td>' +
           '<td>' + changes + '</td>' +
           '<td><textarea class="tk-comment' + (n.edited ? ' edited' : '') + '" aria-label="' + esc(r.name) + 'の点呼コメント">' + esc(n.comment) + '</textarea>' +
@@ -1238,7 +1262,7 @@
           '</tr>';
       }).join('');
 
-      $('tk-body').innerHTML = html || '<tr><td colspan="12" class="tk-none">表示する対象がありません。</td></tr>';
+      $('tk-body').innerHTML = html || '<tr><td colspan="13" class="tk-none">表示する対象がありません。</td></tr>';
       Array.prototype.forEach.call(document.querySelectorAll('#tenko .tk-comment'), autoGrow);
     }
 
@@ -1640,7 +1664,7 @@
       });
       head.push('最長の連続運転(分)', '連続運転の判定');
       head.push('安全スコア(前日)', '安全スコア(' + CONFIG.baselineDays + '日)', '燃費km/L(前日)', '燃費km/L(' + CONFIG.baselineDays + '日平均)');
-      head.push('輸送回数(前日)', '輸送回数(' + CONFIG.baselineDays + '日平均)');
+      head.push('センター帰着(前日回数)', 'センター帰着の時刻', 'センター帰着(' + CONFIG.baselineDays + '日平均)', '輸送回数(前日)', '輸送回数(' + CONFIG.baselineDays + '日平均)');
       head.push('判定', '確認した変化', '点呼コメント', '確認済');
       var lines = [head];
       filteredRows().forEach(function (r) {
@@ -1655,6 +1679,8 @@
         var fx = function (v) { return v == null ? '' : v.toFixed(2); };
         line.push(r.score ? r.score.day : '', r.score && r.score.base != null ? r.score.base : '',
           r.fuel ? fx(r.fuel.day) : '', r.fuel ? fx(r.fuel.base) : '');
+        var hm = function (t) { var d = new Date(t); return d.getHours() + ':' + pad(d.getMinutes()); };
+        line.push(r.runs ? r.runs.back : '', r.runs ? r.runs.backAt.map(hm).join(' / ') : '', r.runs && r.runs.backBase != null ? r.runs.backBase.toFixed(1) : '');
         line.push(r.runs ? r.runs.day : '', r.runs && r.runs.base != null ? r.runs.base.toFixed(1) : '');
         line.push(STATUS[r.status].label, r.changes.map(function (c) { return c.text; }).join(' / '), n.comment, n.checked ? '済' : '');
         lines.push(line);

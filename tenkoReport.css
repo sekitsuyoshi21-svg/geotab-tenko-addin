@@ -83,7 +83,7 @@
 #tenko .tk-diag-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 #tenko .tk-diag-table select { font: inherit; padding: 4px 6px; border: 1px solid #c5cfdc; border-radius: 6px; max-width: 320px; }
 #tenko .tk-tablewrap { overflow-x: auto; background: #fff; border: 1px solid var(--tk-line); border-radius: 8px; }
-#tenko .tk-table { width: 100%; border-collapse: collapse; min-width: 1380px; }
+#tenko .tk-table { width: 100%; border-collapse: collapse; min-width: 1480px; }
 #tenko .tk-table th { background: #eaf0f8; color: var(--tk-navy); font-size: 12px; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--tk-line); white-space: nowrap; }
 #tenko .tk-table td { padding: 10px; border-bottom: 1px solid var(--tk-line); vertical-align: top; }
 #tenko .tk-table tr.st-warn td:first-child { box-shadow: inset 4px 0 0 var(--tk-red); }
@@ -281,6 +281,13 @@
 #tenko .mr-table td.mr-cause { white-space: normal; min-width: 160px; }
 #tenko .mr-table td.mr-cause.bad { color: var(--tk-red); font-weight: 700; }
 #tenko .mr-none { color: #c0c7d1; }
+/* センター帰着の列 */
+#tenko .tk-back .cnt { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#tenko .tk-back .cnt small { font-size: 12px; font-weight: 400; margin-left: 1px; }
+#tenko .tk-back .rate { font-size: 11px; color: var(--tk-gray); white-space: nowrap; }
+#tenko .tk-back-at { font-size: 12px; color: #1c2533; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#tenko .tk-back-open { display: inline-block; margin-top: 3px; font-size: 11px; color: #8a5a00; background: #fff4d6; border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+#tenko .tk-back.na { color: var(--tk-gray); }
 /* センター（拠点）の確認 */
 #tenko .tk-cmark { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #eef1f5; color: var(--tk-gray); }
 #tenko .tk-cmark.main { background: var(--tk-blue); color: #fff; }

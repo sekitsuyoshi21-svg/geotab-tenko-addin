@@ -46,6 +46,10 @@
     },
     // 燃費：車両の「燃料使用量の累計（Device total fuel）」の、日の変わり目ごとの値の差を1日の使用量にする
     fuel: { diagId: 'DiagnosticDeviceTotalFuelId', maxKmPerL: 60, chunk: 300 },
+    // 月次レポート
+    //  odometerIds：オドメーター（ODO）の値を取るデータ。上から順に、値があるものを使う
+    //   （DiagnosticOdometerAdjustmentId＝MyGeotab の車両画面と同じ「補正後」の値、DiagnosticOdometerId＝車両から読んだ値。単位はm）
+    monthly: { maxDays: 31, odometerIds: ['DiagnosticOdometerAdjustmentId', 'DiagnosticOdometerId'], topN: 5 },
     minDistanceKm: 20,        // 前日の走行距離がこれ未満なら「参考」扱い
     thresholds: {
       upRatio: 1.5,           // 前日の発生率が平均の1.5倍以上 → 増加
@@ -235,6 +239,213 @@
       });
       raw.fuelAt = out;
     }, function () { raw.fuelAt = null; });
+  }
+
+  // ===== 月次レポート：データ取得 =========================================
+  // 呼び出しが多い時は分けて送る（1回の multiCall に入れすぎない）
+  function multiChunk(api, calls, size) {
+    size = size || CONFIG.fuel.chunk;
+    var parts = [];
+    for (var k = 0; k < calls.length; k += size) parts.push(calls.slice(k, k + size));
+    if (!parts.length) return Promise.resolve([]);
+    return Promise.all(parts.map(function (p) { return multiCall(api, p); })).then(function (rs) { return [].concat.apply([], rs); });
+  }
+
+  // 期間（from〜toExcl の前日まで）と、比較する前の期間（prevFrom〜from）のデータを取る。
+  // 期間が長いので、トリップと警報は車両ごとに取る（全車両を一度に取ると件数の上限にかかるため）
+  function loadMonthly(api, state, p, onStep) {
+    var groups = p.groupId ? [{ id: p.groupId }]
+      : (state && typeof state.getGroupFilter === 'function' ? state.getGroupFilter() : null);
+    var groupFiltered = !!(groups && groups.length);
+    var fromIso = p.prevFrom.toISOString(), toIso = p.toExcl.toISOString();
+    onStep('車両とルールを取得しています…');
+    return multiCall(api, [
+      ['Get', { typeName: 'Device', search: groupFiltered ? { groups: groups } : {} }],
+      ['Get', { typeName: 'User', search: { isDriver: true } }],
+      ['Get', { typeName: 'Rule' }]
+    ]).then(function (res) {
+      var raw = { devices: res[0] || [], users: res[1] || [], rules: res[2] || [], cats: p.cats, trips: [], exByRule: {}, status: {} };
+      raw.scoreRules = scoreRulesOf(raw.rules);
+      var ruleIds = [];
+      p.cats.forEach(function (c) { c.ruleIds.forEach(function (id) { if (ruleIds.indexOf(id) < 0) ruleIds.push(id); }); });
+      raw.scoreRules.forEach(function (r) { if (ruleIds.indexOf(r.id) < 0) ruleIds.push(r.id); });
+      var ids = raw.devices.map(function (d) { return d.id; });
+      if (!ids.length) return raw;
+
+      onStep('走行と警報のデータを取得しています（' + ids.length + '台）…');
+      var calls = [], map = [];
+      ids.forEach(function (id) {
+        calls.push(['Get', { typeName: 'Trip', search: { deviceSearch: { id: id }, fromDate: fromIso, toDate: toIso } }]);
+        map.push(null);
+      });
+      ids.forEach(function (id) {
+        ruleIds.forEach(function (rid) {
+          calls.push(['Get', { typeName: 'ExceptionEvent', search: { deviceSearch: { id: id }, ruleSearch: { id: rid }, fromDate: fromIso, toDate: toIso } }]);
+          map.push(rid);
+        });
+      });
+      return multiChunk(api, calls).then(function (rs) {
+        rs.forEach(function (list, i) {
+          if (map[i] === null) raw.trips = raw.trips.concat(list || []);
+          else raw.exByRule[map[i]] = (raw.exByRule[map[i]] || []).concat(list || []);
+        });
+        onStep('オドメーターと燃料のデータを取得しています…');
+        // ODO と燃料の累計を、期間の初め（from の0時）と終わり（toExcl の0時）で取る。取れなくてもレポートは作る
+        var M = CONFIG.monthly, diags = M.odometerIds.concat([CONFIG.fuel.diagId]);
+        var at = [p.from.toISOString(), toIso], sc = [];
+        ids.forEach(function (id) {
+          diags.forEach(function (dg) {
+            at.forEach(function (t) {
+              sc.push(['Get', { typeName: 'StatusData', search: { deviceSearch: { id: id }, diagnosticSearch: { id: dg }, fromDate: t, toDate: t } }]);
+            });
+          });
+        });
+        var valOf = function (list) { var last = (list || [])[(list || []).length - 1]; return last && typeof last.data === 'number' ? last.data : null; };
+        return multiChunk(api, sc).then(function (out) {
+          var per = diags.length * 2;
+          ids.forEach(function (id, di) {
+            var s = { odoStart: null, odoEnd: null, fuelStart: null, fuelEnd: null };
+            M.odometerIds.forEach(function (dg, k) {
+              var a = valOf(out[di * per + k * 2]), b = valOf(out[di * per + k * 2 + 1]);
+              if (s.odoStart == null && a != null) s.odoStart = a / 1000;
+              if (s.odoEnd == null && b != null) s.odoEnd = b / 1000;
+            });
+            var f = M.odometerIds.length;
+            s.fuelStart = valOf(out[di * per + f * 2]); s.fuelEnd = valOf(out[di * per + f * 2 + 1]);
+            raw.status[id] = s;
+          });
+          return raw;
+        }, function () { return raw; });
+      });
+    });
+  }
+
+  // ===== 月次レポート：集計 ===============================================
+  function aggregateMonthly(raw, unit, p) {
+    var devName = {}, userName = {};
+    raw.devices.forEach(function (d) { devName[d.id] = d.name || d.id; });
+    raw.users.forEach(function (u) { userName[u.id] = displayName(u); });
+    var tFrom = p.from.getTime(), tTo = p.toExcl.getTime(), tPrev = p.prevFrom.getTime();
+    var nDays = Math.round((tTo - tFrom) / 86400000);
+    var zeros = function () { var a = []; for (var i = 0; i < nDays; i++) a.push(0); return a; };
+    var lists = function () { var a = []; for (var i = 0; i < nDays; i++) a.push([]); return a; };
+    var allowed = {};
+    raw.devices.forEach(function (d) { allowed[d.id] = 1; });
+    var slot = function (time) {
+      var t = new Date(time).getTime();
+      if (isNaN(t) || t < tPrev || t >= tTo) return null;
+      return t >= tFrom ? 'cur' : 'prev';
+    };
+    var dayIdx = function (time) { return Math.max(0, Math.min(nDays - 1, Math.floor((new Date(time).getTime() - tFrom) / 86400000))); };
+    var catsUsed = raw.cats.filter(function (c) { return c.ruleIds.length; });
+    var newCounts = function (withDays) {
+      var c = {};
+      catsUsed.forEach(function (cat) { c[cat.key] = { cur: 0, prev: 0, byDay: withDays ? zeros() : null }; });
+      return c;
+    };
+    var fleet = { km: 0, prevKm: 0, kmByDay: zeros(), c: newCounts(true), pts: { cur: 0, prev: 0, byDay: zeros() } };
+    var ents = {}, unknownKm = 0, tripsByDev = {};
+    var keyOf = function (devId, drvId) { return unit === 'device' ? devId : (drvId && !UNKNOWN_DRIVER[drvId] ? drvId : null); };
+    var ent = function (key) {
+      if (!ents[key]) {
+        ents[key] = { id: key, name: unit === 'driver' ? (userName[key] || key) : (devName[key] || key),
+          km: 0, prevKm: 0, kmByDay: zeros(), tripsByDay: lists(), c: newCounts(false),
+          pts: { cur: 0, prev: 0, byDay: zeros() }, crit: {}, devs: {}, drvs: {} };
+      }
+      return ents[key];
+    };
+
+    raw.trips.forEach(function (tr) {
+      var devId = idOf(tr.device), drvId = idOf(tr.driver);
+      if (!allowed[devId]) return;
+      var known = drvId && !UNKNOWN_DRIVER[drvId];
+      var ts = new Date(tr.start).getTime();
+      var te = tr.stop ? new Date(tr.stop).getTime() : (spanMin(tr.drivingDuration) != null ? ts + spanMin(tr.drivingDuration) * 60000 : ts);
+      if (known) (tripsByDev[devId] = tripsByDev[devId] || []).push({ s: ts, e: te, drv: drvId });
+      var s = slot(tr.start);
+      if (!s) return;
+      var km = tr.distance || 0;
+      if (s === 'cur') { fleet.km += km; fleet.kmByDay[dayIdx(tr.start)] += km; } else fleet.prevKm += km;
+      var key = keyOf(devId, drvId);
+      if (!key) { if (s === 'cur') unknownKm += km; return; }
+      var e = ent(key);
+      if (s === 'prev') { e.prevKm += km; return; }
+      var di = dayIdx(tr.start);
+      e.km += km; e.kmByDay[di] += km;
+      e.tripsByDay[di].push({ s: ts, e: te });
+      e.devs[devId] = 1; if (known) e.drvs[drvId] = 1;
+    });
+
+    var driverFromTrip = function (devId, time) {
+      var t = new Date(time).getTime(), list = tripsByDev[devId] || [];
+      for (var i = 0; i < list.length; i++) { if (t >= list[i].s && t <= list[i].e) return list[i].drv; }
+      return null;
+    };
+    // 警報を車両・ドライバーに割り当てる（fn(s, key, di)：key が null でも全体の集計には入れる）
+    var eachEvent = function (rid, fn) {
+      (raw.exByRule[rid] || []).forEach(function (ev) {
+        var s = slot(ev.activeFrom), devId = idOf(ev.device);
+        if (!s || !allowed[devId]) return;
+        var drvId = idOf(ev.driver);
+        if (unit === 'driver' && (!drvId || UNKNOWN_DRIVER[drvId])) drvId = driverFromTrip(devId, ev.activeFrom);
+        fn(s, keyOf(devId, drvId), dayIdx(ev.activeFrom));
+      });
+    };
+    catsUsed.forEach(function (cat) {
+      cat.ruleIds.forEach(function (rid) {
+        eachEvent(rid, function (s, key, di) {
+          fleet.c[cat.key][s]++;
+          if (s === 'cur') fleet.c[cat.key].byDay[di]++;
+          if (key) ent(key).c[cat.key][s]++;
+        });
+      });
+    });
+    raw.scoreRules.forEach(function (r) {
+      eachEvent(r.id, function (s, key, di) {
+        fleet.pts[s] += r.w;
+        if (s === 'cur') fleet.pts.byDay[di] += r.w;
+        if (!key) return;
+        var e = ent(key);
+        e.pts[s] += r.w;
+        if (s === 'cur') { e.pts.byDay[di] += r.w; e.crit[r.label] = (e.crit[r.label] || 0) + 1; }
+      });
+    });
+
+    var hasScore = raw.scoreRules.length > 0;
+    var fuelKm = 0, fuelL = 0;
+    var rows = Object.keys(ents).map(function (k) { return ents[k]; }).filter(function (e) { return e.km > 0; }).map(function (e) {
+      e.activeDays = e.kmByDay.filter(function (km) { return km > 0; }).length;
+      e.driveOverDays = 0; e.maxCont = 0;
+      e.tripsByDay.forEach(function (list) {
+        var d = continuousDrive(list);
+        if (!d) return;
+        if (d.exceeded) e.driveOverDays++;
+        if (d.maxMin > e.maxCont) e.maxCont = d.maxMin;
+      });
+      e.score = hasScore ? scoreOf(e.pts.cur, e.km) : null;
+      e.prevScore = hasScore && e.prevKm > 0 ? scoreOf(e.pts.prev, e.prevKm) : null;
+      e.lowDays = hasScore ? e.kmByDay.filter(function (km, i) { return km > 0 && scoreOf(e.pts.byDay[i], km) < CONFIG.score.okScore; }).length : null;
+      if (unit === 'device') {
+        var st = raw.status[e.id] || {};
+        e.odoStart = st.odoStart; e.odoEnd = st.odoEnd;
+        var L = st.fuelStart != null && st.fuelEnd != null ? st.fuelEnd - st.fuelStart : null;
+        var kpl = L > 0 ? e.km / L : null;
+        e.kpl = kpl != null && kpl <= CONFIG.fuel.maxKmPerL ? kpl : null;
+        if (e.kpl != null) { fuelKm += e.km; fuelL += L; }
+      }
+      return e;
+    }).sort(function (a, b) {
+      var sa = a.score == null ? 101 : a.score, sb = b.score == null ? 101 : b.score;
+      return sa - sb || b.driveOverDays - a.driveOverDays || String(a.name).localeCompare(String(b.name), 'ja');
+    });
+
+    fleet.score = hasScore && fleet.km > 0 ? scoreOf(fleet.pts.cur, fleet.km) : null;
+    fleet.prevScore = hasScore && fleet.prevKm > 0 ? scoreOf(fleet.pts.prev, fleet.prevKm) : null;
+    fleet.scoreByDay = fleet.kmByDay.map(function (km, i) { return hasScore && km > 0 ? scoreOf(fleet.pts.byDay[i], km) : null; });
+    fleet.driveOverDays = rows.reduce(function (a, r) { return a + r.driveOverDays; }, 0);
+    fleet.kpl = fuelL > 0 ? fuelKm / fuelL : null;
+    return { rows: rows, fleet: fleet, cats: catsUsed, nDays: nDays, hasScore: hasScore, unknownKm: unknownKm, unit: unit,
+      from: p.from, toExcl: p.toExcl, prevFrom: p.prevFrom, devName: devName, userName: userName };
   }
 
   // 安全スコア（ヒートマップダッシュボードと同じ式）
@@ -1159,7 +1370,272 @@
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
     }
 
+    // ===== 月次レポート（画面とPDF） ======================================
+    var monthly = null, mrLoading = false;
+    var MR_NOTES_KEY = 'tenkoReport:mrNotes';
+    var CAT_COLOR = { brake: '#2a78d6', accel: '#e0962b', speed: '#7a5cc7', me: '#8aa0b8' };
+    var num = function (v, d) { return v == null ? '–' : Number(v).toLocaleString('ja-JP', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); };
+    var ymdJ = function (d) { return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate(); };
+
+    function mrMsg(text, isErr) {
+      var el = $('tk-mr-msg');
+      el.hidden = !text; el.textContent = text || ''; el.className = 'tk-msg' + (isErr ? ' err' : '');
+    }
+    // 期間のプリセット：先月（1日〜末日）／今月（1日〜昨日）
+    function mrPreset(kind) {
+      var now = new Date(), y = now.getFullYear(), m = now.getMonth();
+      var from = kind === 'this' ? new Date(y, m, 1) : new Date(y, m - 1, 1);
+      var to = kind === 'this' ? addDays(new Date(y, m, now.getDate()), -1) : new Date(y, m, 0);
+      if (to < from) to = from;
+      $('tk-mr-from').value = ymd(from); $('tk-mr-to').value = ymd(to);
+    }
+    function openMonthly() {
+      if (!$('tk-mr-from').value) mrPreset('last');
+      $('tk-mr-notes').checked = store.get(MR_NOTES_KEY) === true;
+      $('tenko').classList.add('mr-mode');
+      window.scrollTo(0, 0);
+    }
+    function closeMonthly() { $('tenko').classList.remove('mr-mode'); }
+
+    function makeMonthly() {
+      if (mrLoading || !api) return;
+      var f = $('tk-mr-from').value, t = $('tk-mr-to').value;
+      if (!f || !t) { mrMsg('開始日と終了日を選んでください。', true); return; }
+      var from = parseYmd(f), toExcl = addDays(parseYmd(t), 1);
+      var nDays = Math.round((toExcl - from) / 86400000);
+      if (nDays < 1) { mrMsg('終了日は開始日より後の日付にしてください。', true); return; }
+      if (nDays > CONFIG.monthly.maxDays) { mrMsg('期間は' + CONFIG.monthly.maxDays + '日以内にしてください（今は' + nDays + '日）。', true); return; }
+      // 比較する前の期間：1日〜末日のちょうど1か月なら前の月、それ以外は同じ日数だけ前
+      var fullMonth = from.getDate() === 1 && toExcl.getDate() === 1 && (toExcl.getMonth() - from.getMonth() + 12) % 12 === 1;
+      var prevFrom = fullMonth ? new Date(from.getFullYear(), from.getMonth() - 1, 1) : addDays(from, -nDays);
+      var gid = $('tk-group').value, unit = $('tk-unit').value;
+      mrLoading = true;
+      $('tk-mr-make').disabled = true; $('tk-mr-pdf').disabled = true;
+      $('tk-mr-out').innerHTML = '';
+      loadMonthly(api, state, { from: from, toExcl: toExcl, prevFrom: prevFrom, groupId: gid, cats: categoriesFor(gid) }, function (s) { mrMsg(s); })
+        .then(function (raw) {
+          monthly = aggregateMonthly(raw, unit, { from: from, toExcl: toExcl, prevFrom: prevFrom });
+          monthly.fullMonth = fullMonth;
+          var opt = $('tk-group').selectedOptions[0];
+          monthly.groupName = gid && opt ? opt.textContent.replace(/^[\s　]+/, '') : 'すべて';
+          monthly.withNotes = $('tk-mr-notes').checked;
+          mrMsg(monthly.rows.length ? '' : 'この期間に運行した対象がありません。期間・グループ・集計単位を確認してください。');
+          renderMonthly();
+          $('tk-mr-pdf').disabled = !monthly.rows.length;
+        }).catch(function (err) {
+          monthly = null;
+          mrMsg('データ取得に失敗しました：' + (err && err.message ? err.message : err), true);
+        }).then(function () { mrLoading = false; $('tk-mr-make').disabled = false; });
+    }
+
+    // 前の期間との差（矢印）。worseUp：増えると悪い項目
+    function diffHtml(cur, prev, digits, worseUp, unitText) {
+      if (cur == null || prev == null) return '<span class="mr-diff">前の期間 –</span>';
+      var d = cur - prev, eps = Math.pow(10, -(digits || 0)) / 2;
+      var cls = Math.abs(d) < eps ? '' : (d > 0) === worseUp ? ' bad' : ' good';
+      var arrow = Math.abs(d) < eps ? '→' : d > 0 ? '▲' : '▼';
+      return '<span class="mr-diff' + cls + '">前の期間 ' + num(prev, digits) + (unitText || '') + ' ' + arrow + '</span>';
+    }
+    function rate(n, km) { return km > 0 ? n / km * 100 : null; }
+
+    // 日別の警報件数（積み上げ棒）
+    function mrStackChart(m) {
+      var W = 1000, H = 210, ml = 36, mr = 10, mt = 14, mb = 30, n = m.nDays;
+      var series = m.cats.filter(function (c) { return c.group !== 'me'; }).map(function (c) {
+        return { label: c.label, color: CAT_COLOR[c.key] || '#888', v: m.fleet.c[c.key].byDay };
+      });
+      var meCats = m.cats.filter(function (c) { return c.group === 'me'; });
+      if (meCats.length) {
+        series.push({ label: 'モービルアイ', color: CAT_COLOR.me, v: m.fleet.kmByDay.map(function (x, i) {
+          return meCats.reduce(function (a, c) { return a + m.fleet.c[c.key].byDay[i]; }, 0);
+        }) });
+      }
+      var tot = []; for (var i = 0; i < n; i++) tot.push(series.reduce(function (a, s) { return a + s.v[i]; }, 0));
+      var sc = niceScale(Math.max.apply(null, tot.concat([0])), true);
+      var pw = W - ml - mr, ph = H - mt - mb, band = pw / n, bw = Math.max(4, band * 0.68);
+      var Y = function (v) { return mt + ph - v / sc.max * ph; };
+      var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="mr-chart" role="img" aria-label="日別の警報件数">';
+      for (var t = 0; t <= sc.max + 1e-9; t += sc.step) {
+        s += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="' + (t === 0 ? CHART.axis : CHART.grid) + '"/>' +
+          '<text x="' + (ml - 6) + '" y="' + (Y(t) + 3.5) + '" text-anchor="end" font-size="11" fill="' + CHART.muted + '">' + t + '</text>';
+      }
+      for (var d = 0; d < n; d++) {
+        var x = ml + d * band + (band - bw) / 2, base = 0, day = addDays(m.from, d), wd = day.getDay();
+        series.forEach(function (sr) {
+          var v = sr.v[d]; if (!v) return;
+          s += '<rect x="' + x + '" y="' + Y(base + v) + '" width="' + bw + '" height="' + (Y(base) - Y(base + v)) + '" fill="' + sr.color + '"/>';
+          base += v;
+        });
+        s += '<text x="' + (ml + d * band + band / 2) + '" y="' + (H - mb + 14) + '" text-anchor="middle" font-size="10" fill="' + (wd === 0 ? '#c53030' : wd === 6 ? '#2b6cb0' : CHART.muted) + '">' + day.getDate() + '</text>';
+      }
+      s += '</svg>';
+      var legend = '<div class="mr-legend">' + series.map(function (sr) { return '<span><i style="background:' + sr.color + '"></i>' + esc(sr.label) + '</span>'; }).join('') + '</div>';
+      return legend + s;
+    }
+    // 日別の安全スコア（折れ線。80点・60点の線つき）
+    function mrScoreChart(m) {
+      var W = 1000, H = 190, ml = 36, mr = 10, mt = 12, mb = 30, n = m.nDays, S = CONFIG.score;
+      var pw = W - ml - mr, ph = H - mt - mb, band = pw / n;
+      var Y = function (v) { return mt + ph - v / 100 * ph; }, X = function (i) { return ml + i * band + band / 2; };
+      var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="mr-chart" role="img" aria-label="日別の安全スコア">';
+      [0, 20, 40, 60, 80, 100].forEach(function (t) {
+        var ref = t === S.okScore || t === S.lowScore;
+        s += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="' + (ref ? (t === S.okScore ? '#16794a' : '#b45309') : t === 0 ? CHART.axis : CHART.grid) + '"' + (ref ? ' stroke-dasharray="5 4"' : '') + '/>' +
+          '<text x="' + (ml - 6) + '" y="' + (Y(t) + 3.5) + '" text-anchor="end" font-size="11" fill="' + CHART.muted + '">' + t + '</text>';
+      });
+      var seg = [], segs = [];
+      m.fleet.scoreByDay.forEach(function (v, i) {
+        if (v == null) { if (seg.length) segs.push(seg); seg = []; return; }
+        seg.push(X(i) + ',' + Y(v));
+      });
+      if (seg.length) segs.push(seg);
+      segs.forEach(function (sg) { s += '<polyline points="' + sg.join(' ') + '" fill="none" stroke="#2a78d6" stroke-width="2.5" stroke-linejoin="round"/>'; });
+      m.fleet.scoreByDay.forEach(function (v, i) {
+        var day = addDays(m.from, i), wd = day.getDay();
+        if (v != null) s += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="3.5" fill="#fff" stroke="' + (v < S.lowScore ? '#c53030' : v < S.okScore ? '#b45309' : '#2a78d6') + '" stroke-width="2"/>';
+        s += '<text x="' + X(i) + '" y="' + (H - mb + 14) + '" text-anchor="middle" font-size="10" fill="' + (wd === 0 ? '#c53030' : wd === 6 ? '#2b6cb0' : CHART.muted) + '">' + day.getDate() + '</text>';
+      });
+      return s + '</svg>';
+    }
+
+    // 点呼の確認記録（このブラウザに保存した「確認」と編集したコメント）
+    function mrNotesHtml(m) {
+      var rowsHtml = '', total = 0, checked = 0, comments = [];
+      for (var i = 0; i < m.nDays; i++) {
+        var day = addDays(m.from, i), key = ymd(day), ran = 0, ok = 0;
+        m.rows.forEach(function (r) {
+          if (!(r.kmByDay[i] > 0)) return;
+          ran++;
+          var saved = store.get('tenkoReport:' + key + ':' + m.unit + ':' + r.id) || {};
+          if (saved.checked) ok++;
+          if (typeof saved.comment === 'string' && saved.comment.trim()) comments.push({ day: day, name: r.name, text: saved.comment });
+        });
+        total += ran; checked += ok;
+        if (ran) rowsHtml += '<tr><td>' + md(day) + '（' + WEEK[day.getDay()] + '）</td><td>' + ran + '</td><td>' + ok + '</td><td>' + (ran ? Math.round(ok / ran * 100) + '%' : '–') + '</td></tr>';
+      }
+      // 点呼は運行日の翌朝に行うため、「運行日」の記録として数える
+      var html = '<section class="mr-sec"><h2>点呼の確認記録</h2>' +
+        '<p class="mr-note">運行日ごとに、点呼支援レポートで「確認」にチェックした数です。<b>このパソコンのブラウザに保存した記録だけ</b>が対象です（別のパソコンで確認した分は入りません）。</p>' +
+        '<p class="mr-kv">確認済　<b>' + checked + '</b> ／ ' + total + '件（' + (total ? Math.round(checked / total * 100) : 0) + '%）</p>' +
+        '<table class="mr-table mr-narrow"><thead><tr><th>運行日</th><th>点呼対象</th><th>確認済</th><th>確認率</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>';
+      if (comments.length) {
+        html += '<h3>編集した点呼コメント</h3><table class="mr-table"><thead><tr><th>運行日</th><th>' + (m.unit === 'driver' ? 'ドライバー' : '車両') + '</th><th>コメント</th></tr></thead><tbody>' +
+          comments.map(function (c) { return '<tr><td>' + md(c.day) + '</td><td>' + esc(c.name) + '</td><td class="mr-wrap">' + esc(c.text) + '</td></tr>'; }).join('') + '</tbody></table>';
+      }
+      return html + '</section>';
+    }
+
+    function renderMonthly() {
+      var m = monthly;
+      if (!m || !m.rows.length) { $('tk-mr-out').innerHTML = ''; return; }
+      var F = m.fleet, S = CONFIG.score, isDev = m.unit === 'device';
+      var last = addDays(m.toExcl, -1), prevLast = addDays(m.from, -1);
+      var mainCats = m.cats.filter(function (c) { return c.group !== 'me'; });
+      var meCats = m.cats.filter(function (c) { return c.group === 'me'; });
+      var title = m.fullMonth ? m.from.getFullYear() + '年' + (m.from.getMonth() + 1) + '月' : ymdJ(m.from) + '〜' + ymdJ(last);
+      var now = new Date();
+
+      var h = '<article class="mr-report">' +
+        '<header class="mr-head"><div><h1>点呼支援 月次レポート　' + esc(title) + '</h1>' +
+        '<p>期間：' + ymdJ(m.from) + '（' + WEEK[m.from.getDay()] + '）〜' + ymdJ(last) + '（' + WEEK[last.getDay()] + '）' + m.nDays + '日間' +
+        '　／　前の期間：' + md(m.prevFrom) + '〜' + md(prevLast) +
+        '　／　グループ：' + esc(m.groupName) + '　／　集計単位：' + (isDev ? '車両' : 'ドライバー') + '</p></div>' +
+        '<p class="mr-made">作成：' + ymdJ(now) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + '</p></header>';
+
+      // ---- サマリー ----
+      var kpi = function (label, value, sub) { return '<div class="mr-kpi"><span>' + label + '</span><strong>' + value + '</strong>' + (sub || '') + '</div>'; };
+      h += '<section class="mr-sec"><h2>サマリー</h2><div class="mr-kpis">' +
+        kpi('点呼対象', m.rows.length + (isDev ? '台' : '人'), '<span class="mr-diff">運行のべ ' + m.rows.reduce(function (a, r) { return a + r.activeDays; }, 0) + '日</span>') +
+        kpi('総走行距離', num(F.km) + '<small>km</small>', '<span class="mr-diff">前の期間 ' + num(F.prevKm) + 'km' +
+          (F.prevKm > 0 ? '（' + (F.km >= F.prevKm ? '+' : '') + Math.round((F.km / F.prevKm - 1) * 100) + '%）' : '') + '</span>') +
+        (m.hasScore ? kpi('安全スコア', '<b class="' + scoreCls(F.score) + '">' + (F.score == null ? '–' : F.score) + '</b><small>点</small>', diffHtml(F.score, F.prevScore, 0, false, '点')) : '') +
+        mainCats.map(function (c) {
+          var cc = F.c[c.key];
+          return kpi(esc(c.label), cc.cur + '<small>回</small><em>' + fmt1(rate(cc.cur, F.km)) + '/100km</em>', diffHtml(rate(cc.cur, F.km), rate(cc.prev, F.prevKm), 1, true, ''));
+        }).join('') +
+        kpi('休憩不足（4時間超）', F.driveOverDays + '<small>日（のべ）</small>', '') +
+        (isDev ? kpi('平均燃費', (F.kpl == null ? '–' : F.kpl.toFixed(2)) + '<small>km/L</small>', '') : '') +
+        '</div></section>';
+
+      // ---- 日別の推移 ----
+      h += '<section class="mr-sec mr-keep"><h2>日別の推移</h2><h3>警報件数（全体）</h3>' + mrStackChart(m);
+      if (m.hasScore) h += '<h3>安全スコア（全体）<span class="mr-note">点線：' + S.okScore + '点（緑の下限）・' + S.lowScore + '点（黄の下限）</span></h3>' + mrScoreChart(m);
+      h += '</section>';
+
+      // ---- 車両（ドライバー）別の一覧 ----
+      var th = '<th class="l">' + (isDev ? '車両' : 'ドライバー') + '</th>' +
+        (isDev ? '<th>ODO 開始<br><small>' + md(m.from) + ' 0:00</small></th><th>ODO 終了<br><small>' + md(last) + ' 24:00</small></th><th>ODO差<br><small>km</small></th>' : '') +
+        '<th>走行距離<br><small>km</small></th><th>運行<br><small>日数</small></th>' +
+        mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回（/100km）</small></th>'; }).join('') +
+        (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
+        '<th>休憩不足<br><small>日数</small></th>' +
+        (m.hasScore ? '<th>安全スコア<br><small>点（前の期間）</small></th><th>80点未満<br><small>日数</small></th>' : '') +
+        (isDev ? '<th>燃費<br><small>km/L</small></th>' : '');
+      var body = m.rows.map(function (r) {
+        var odoDiff = r.odoStart != null && r.odoEnd != null ? r.odoEnd - r.odoStart : null;
+        var sub = isDev ? Object.keys(r.drvs).map(function (id) { return m.userName[id] || id; }) : Object.keys(r.devs).map(function (id) { return m.devName[id] || id; });
+        return '<tr><td class="l"><b>' + esc(r.name) + '</b>' + (sub.length ? '<div class="mr-sub">' + esc(sub.slice(0, 3).join('、') + (sub.length > 3 ? ' ほか' + (sub.length - 3) : '')) + '</div>' : '') + '</td>' +
+          (isDev ? '<td>' + num(r.odoStart) + '</td><td>' + num(r.odoEnd) + '</td><td>' + num(odoDiff) + '</td>' : '') +
+          '<td>' + num(r.km) + '</td><td>' + r.activeDays + '</td>' +
+          mainCats.map(function (c) { var n = r.c[c.key].cur; return '<td>' + n + ' <small>(' + fmt1(rate(n, r.km)) + ')</small></td>'; }).join('') +
+          (meCats.length ? '<td>' + meCats.reduce(function (a, c) { return a + r.c[c.key].cur; }, 0) + '</td>' : '') +
+          '<td' + (r.driveOverDays ? ' class="bad"' : '') + '>' + r.driveOverDays + '</td>' +
+          (m.hasScore ? '<td><b class="' + scoreCls(r.score) + '">' + r.score + '</b> <small>(' + (r.prevScore == null ? '–' : r.prevScore) + ')</small></td><td>' + r.lowDays + '</td>' : '') +
+          (isDev ? '<td>' + (r.kpl == null ? '–' : r.kpl.toFixed(2)) + '</td>' : '') + '</tr>';
+      }).join('');
+      h += '<section class="mr-sec"><h2>' + (isDev ? '車両' : 'ドライバー') + '別の一覧<span class="mr-note">安全スコアの低い順</span></h2>' +
+        '<table class="mr-table mr-num"><thead><tr>' + th + '</tr></thead><tbody>' + body + '</tbody></table>' +
+        (isDev ? '<p class="mr-note">ODO：オドメーターの値（期間の初めの0時と、最終日の24時の時点）。走行距離：期間内のトリップの合計。両者は記録の方法が違うため、少し差が出ることがあります。「–」はデータが取れなかったものです。</p>'
+          : (m.unknownKm > 0 ? '<p class="mr-note">ドライバーが分からない走行 ' + num(m.unknownKm) + ' km は、この一覧に含みません（サマリーには含みます）。</p>' : '')) +
+        '</section>';
+
+      // ---- 重点的に確認したい対象 ----
+      var focus = m.rows.filter(function (r) { return (r.score != null && r.score < S.okScore) || r.driveOverDays > 0; }).slice(0, CONFIG.monthly.topN);
+      h += '<section class="mr-sec mr-keep"><h2>重点的に確認したい' + (isDev ? '車両' : 'ドライバー') + '<span class="mr-note">安全スコアが' + S.okScore + '点未満、または休憩不足があった対象（上位' + CONFIG.monthly.topN + '件）</span></h2>';
+      if (!focus.length) h += '<p>該当なし。期間中、安全スコアはすべて' + S.okScore + '点以上で、休憩不足もありませんでした。</p>';
+      else {
+        h += '<table class="mr-table"><thead><tr><th class="l">' + (isDev ? '車両' : 'ドライバー') + '</th><th class="l">安全スコア</th><th class="l">危険度の高い警報の内訳</th><th class="l">休憩不足</th></tr></thead><tbody>' +
+          focus.map(function (r) {
+            var crit = Object.keys(r.crit).sort(function (a, b) { return r.crit[b] - r.crit[a]; }).map(function (k) { return k + ' ' + r.crit[k] + '回'; }).join('・');
+            return '<tr><td class="l"><b>' + esc(r.name) + '</b></td>' +
+              '<td class="l">' + (r.score == null ? '–' : '<b class="' + scoreCls(r.score) + '">' + r.score + '点</b>（前の期間 ' + (r.prevScore == null ? '–' : r.prevScore + '点') + '）') + '</td>' +
+              '<td class="l mr-wrap">' + (crit || 'なし') + '</td>' +
+              '<td class="l">' + (r.driveOverDays ? r.driveOverDays + '日（最長 ' + fmtDur(r.maxCont) + '）' : 'なし') + '</td></tr>';
+          }).join('') + '</tbody></table>';
+      }
+      h += '</section>';
+
+      if (m.withNotes) h += mrNotesHtml(m);
+
+      h += '<footer class="mr-foot"><p>※急ブレーキ・急加速・速度超過は、点呼支援レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
+        (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（カメラの危険度の高い警報だけで計算・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
+        '<p>※休憩不足：1日の中で連続運転が4時間を超え、合計30分以上（1回10分以上）の休憩がなかった日の数です。</p>' +
+        '<p>※数値は確認の補助です。走行条件（道路・天候・積載など）も踏まえて管理者が判断してください。</p></footer></article>';
+      $('tk-mr-out').innerHTML = h;
+    }
+
+    function printMonthly() {
+      if (!monthly) return;
+      var old = document.title;
+      document.title = '点呼月次レポート_' + ymd(monthly.from) + '_' + ymd(addDays(monthly.toExcl, -1));
+      window.print();
+      setTimeout(function () { document.title = old; }, 1000);
+    }
+
     function bindUi() {
+      $('tk-monthly').addEventListener('click', openMonthly);
+      $('tk-mr-back').addEventListener('click', closeMonthly);
+      $('tk-mr-make').addEventListener('click', makeMonthly);
+      $('tk-mr-pdf').addEventListener('click', printMonthly);
+      $('tk-mr-notes').addEventListener('change', function () {
+        store.set(MR_NOTES_KEY, $('tk-mr-notes').checked);
+        if (monthly) { monthly.withNotes = $('tk-mr-notes').checked; renderMonthly(); }
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-mr-preset]'), function (b) {
+        b.addEventListener('click', function () { mrPreset(b.getAttribute('data-mr-preset')); });
+      });
+      $('tk-mr-to').max = ymd(addDays(new Date(), -1));
+      $('tk-mr-from').max = ymd(addDays(new Date(), -1));
       CONFIG.categories.forEach(function (c, i) { var th = $('th-cat' + i); if (th) th.textContent = c.label; });
       var T = CONFIG.thresholds;
       $('tk-rule').textContent = '※判定条件：走行100kmあたりの発生回数を本人の過去' + CONFIG.baselineDays + '日間と比較。' +
@@ -1386,7 +1862,8 @@
         var groupsOf = function (p) { return p.search && (p.search.groups || (p.search.deviceSearch && p.search.deviceSearch.groups)); };
         var res = calls.map(function (c) {
           var p = c[1], gs = groupsOf(p);
-          var pick = function (list) { return list.filter(function (x) { return inGroup(idOf(x.device), gs); }); };
+          var oneDev = p.search && p.search.deviceSearch && p.search.deviceSearch.id;   // 車両を1台指定（月次レポート）
+          var pick = function (list) { return list.filter(function (x) { return inGroup(idOf(x.device), gs) && (!oneDev || idOf(x.device) === oneDev); }); };
           if (p.typeName === 'Group') return [
             { id: 'GroupCompanyId', name: 'Company Group', children: [{ id: 'demo-g-east' }, { id: 'demo-g-west' }, { id: 'GroupAssetTypeId' }] },
             { id: 'GroupAssetTypeId', name: 'Asset Type', children: [{ id: 'GroupVehicleId' }] },
@@ -1409,6 +1886,13 @@
           if (p.typeName === 'StatusData') {
             var devId = p.search.deviceSearch.id, t = new Date(p.search.toDate).getTime();
             var vi = +String(devId).replace('demo-d', '');
+            // オドメーター（デモ）：車両ごとの初期値＋その時点までの走行距離（単位 m）。車両6はODOのデータなし
+            if (/Odometer/.test(p.search.diagnosticSearch.id)) {
+              if (vi === 6) return [];
+              var odo = (38000 + vi * 12345) * 1000;
+              data.trips.forEach(function (tr) { if (idOf(tr.device) === devId && new Date(tr.stop).getTime() <= t) odo += tr.distance * 1000; });
+              return [{ data: odo, dateTime: new Date(t).toISOString() }];
+            }
             if (vi === 7) return [];   // 燃料データに対応していない車両（デモ）
             var used = 5000 + vi * 300;
             data.trips.forEach(function (tr) {

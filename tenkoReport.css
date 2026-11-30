@@ -229,3 +229,60 @@
 /* ルールのプルダウンと連続運転時間の欄を、すべて同じ幅にそろえる */
 #tenko .tk-rulebar-body select, #tenko .tk-drive-rule-body { width: 250px; min-width: 250px; max-width: 250px; }
 #tenko .tk-drive-rule { width: 250px; }
+
+/* ===== 月次レポート ===== */
+#tenko .tk-mr { display: none; }
+#tenko.mr-mode > *:not(#tk-mr) { display: none !important; }
+#tenko.mr-mode .tk-mr { display: block; }
+#tenko .tk-mr-bar { margin-top: 0; }
+#tenko .tk-mr-presets { display: inline-flex; gap: 6px; align-self: flex-end; padding-bottom: 2px; }
+#tenko .tk-mr-bar label.tk-checkopt { align-self: flex-end; padding-bottom: 6px; font-weight: 400; }
+#tenko .tk-mr-hint { font-size: 12px; color: var(--tk-gray); margin: 2px 2px 12px; }
+#tenko .mr-report { background: #fff; border: 1px solid var(--tk-line); border-radius: 8px; padding: 18px 22px; }
+#tenko .mr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid var(--tk-navy); padding-bottom: 8px; margin-bottom: 6px; }
+#tenko .mr-head h1 { font-size: 20px; }
+#tenko .mr-head p { margin: 4px 0 0; font-size: 12px; color: #2d3a4b; }
+#tenko .mr-made { white-space: nowrap; color: var(--tk-gray) !important; }
+#tenko .mr-sec { margin-top: 16px; }
+#tenko .mr-sec h2 { font-size: 15px; color: var(--tk-navy); margin: 0 0 8px; padding-left: 8px; border-left: 4px solid var(--tk-blue); }
+#tenko .mr-sec h3 { font-size: 13px; margin: 10px 0 4px; color: #2d3a4b; }
+#tenko .mr-note { font-size: 11px; font-weight: 400; color: var(--tk-gray); margin: 4px 0; }
+#tenko h2 .mr-note, #tenko h3 .mr-note { margin-left: 10px; }
+#tenko .mr-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+#tenko .mr-kpi { border: 1px solid var(--tk-line); border-radius: 8px; padding: 8px 12px; }
+#tenko .mr-kpi > span { display: block; font-size: 12px; color: var(--tk-gray); }
+#tenko .mr-kpi strong { display: block; font-size: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#tenko .mr-kpi strong small { font-size: 12px; font-weight: 400; margin-left: 2px; }
+#tenko .mr-kpi strong em { font-style: normal; font-size: 12px; font-weight: 400; color: var(--tk-gray); margin-left: 6px; }
+#tenko .mr-diff { display: block; font-size: 11px; color: var(--tk-gray); font-variant-numeric: tabular-nums; }
+#tenko .mr-diff.bad { color: var(--tk-red); }
+#tenko .mr-diff.good { color: var(--tk-green); }
+#tenko .s-good { color: var(--tk-green); }
+#tenko .s-mid { color: #b45309; }
+#tenko .s-bad { color: var(--tk-red); }
+#tenko .mr-chart { width: 100%; height: auto; display: block; }
+#tenko .mr-legend { display: flex; gap: 14px; font-size: 12px; color: #2d3a4b; margin: 2px 0 2px 36px; }
+#tenko .mr-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+#tenko .mr-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+#tenko .mr-table th { background: #eaf0f8; color: var(--tk-navy); font-size: 11px; padding: 5px 6px; text-align: right; vertical-align: bottom; line-height: 1.3; border-bottom: 1px solid var(--tk-line); }
+#tenko .mr-table th small { font-weight: 400; color: var(--tk-gray); }
+#tenko .mr-table td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--tk-line); white-space: nowrap; vertical-align: top; }
+#tenko .mr-table td small { color: var(--tk-gray); }
+#tenko .mr-table .l { text-align: left; }
+#tenko .mr-table td.bad { color: var(--tk-red); font-weight: 700; }
+#tenko .mr-table td.mr-wrap { white-space: pre-wrap; text-align: left; }
+#tenko .mr-table.mr-narrow { width: auto; min-width: 360px; }
+#tenko .mr-sub { font-size: 11px; color: var(--tk-gray); white-space: normal; }
+#tenko .mr-kv { margin: 4px 0 6px; }
+#tenko .mr-foot { margin-top: 16px; border-top: 1px solid var(--tk-line); padding-top: 6px; font-size: 11px; color: var(--tk-gray); }
+#tenko .mr-foot p { margin: 1px 0; }
+
+@page { size: A4 landscape; margin: 10mm; }
+@media print {
+  #tenko.mr-mode .tk-mr-bar, #tenko.mr-mode .tk-mr-hint, #tenko.mr-mode #tk-mr-msg { display: none !important; }
+  #tenko .mr-report { border: 0; padding: 0; }
+  #tenko .mr-keep, #tenko .mr-kpis, #tenko .mr-table tr { break-inside: avoid; }
+  #tenko .mr-sec h2 { break-after: avoid; }
+  #tenko .mr-table thead { display: table-header-group; }
+  #tenko { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

@@ -36,10 +36,10 @@
         { sev: 'crit', w: 5, label: '居眠り・疲労', re: /fatigue|drows|居眠り|眠気|疲労/i }
         // これより下（車間・シートベルト・急ブレーキなど）は「注意」以下なのでスコアに入らない
       ],
-      // 判定とコメントへの反映
-      //  注意：前日のスコアが lowScore 点未満、または普段（7日間）より dropPts 点以上低く okScore 点未満
-      //  改善：普段より upPts 点以上高い
-      lowScore: 60, okScore: 80, dropPts: 10, upPts: 20,
+      // 判定とコメントへの反映（ヒートマップダッシュボードの色分けと同じ：okScore 以上＝緑、lowScore 以上＝黄、未満＝赤）
+      //  注意：前日のスコアが黄または赤（okScore 点未満）
+      //  改善：普段（7日間）は黄または赤だったのが、前日は緑（okScore 点以上）
+      lowScore: 60, okScore: 80,
       warnComment: '安全スコアが{day}点でした（{days}日間は{base}）。前日は危険度の高い警報（{detail}）が出ています。運転中の注意力や体調について確認しましょう。',
       betterComment: '安全スコアが{base}から{day}点に上がりました。危険度の高い警報が減っています。この調子で続けましょう。',
       noteComment: '前日は危険度の高い警報（{detail}）がありました（安全スコア{day}点）。'
@@ -242,7 +242,7 @@
     var r = pts / Math.max(km, CONFIG.score.minKm) * 100;
     return Math.round(100 * Math.exp(-r / 20));
   }
-  function scoreCls(s) { return s == null ? '' : s >= 80 ? 's-good' : s >= 60 ? 's-mid' : 's-bad'; }
+  function scoreCls(s) { var S = CONFIG.score; return s == null ? '' : s >= S.okScore ? 's-good' : s >= S.lowScore ? 's-mid' : 's-bad'; }
 
   // 画面で選んだルール（このブラウザに保存）があれば CONFIG より優先する
   // 選択はグループごとに保存（例：三井物産のグループでだけ専用ルールを使う）
@@ -536,8 +536,8 @@
           .replace('{days}', CONFIG.baselineDays).replace('{detail}', detail || 'なし');
       };
       var scoreText = '安全スコア：' + (sc.base == null ? '–' : sc.base) + ' → ' + sc.day + '点';
-      var scoreWarn = sc.day < S.lowScore || (sc.base != null && sc.day <= sc.base - S.dropPts && sc.day < S.okScore);
-      var scoreBetter = !scoreWarn && sc.base != null && sc.day >= sc.base + S.upPts;
+      var scoreWarn = sc.day < S.okScore;
+      var scoreBetter = !scoreWarn && sc.base != null && sc.base < S.okScore;
       if (scoreWarn) {
         e.status = 'warn';
         e.changes.push({ trend: 'up', text: scoreText + (detail ? '（' + detail + '）' : '') });

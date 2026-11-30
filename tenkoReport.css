@@ -200,6 +200,8 @@
 #tenko .tk-drive-rule .tk-rule-count { font-weight: 400; color: var(--tk-gray); }
 #tenko .tk-drive-rule .tk-rule-count.tk-drive-over { color: var(--tk-red); font-weight: 700; }
 #tenko .tk-drive-rule-body { padding: 6px 8px; } /* プルダウンと同じ高さ（33px）にするため */
+/* 項目名の横の小さな補足（例：運行日「開くと前日を表示」） */
+#tenko .tk-hint { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--tk-gray); white-space: nowrap; }
 /* ルールのプルダウンと連続運転時間の欄を、すべて同じ幅にそろえる */
 #tenko .tk-rulebar-body select, #tenko .tk-drive-rule-body { width: 250px; min-width: 250px; max-width: 250px; }
 #tenko .tk-drive-rule { width: 250px; }

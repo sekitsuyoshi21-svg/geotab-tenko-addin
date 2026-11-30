@@ -203,6 +203,8 @@
 /* グラフの画面：ヒートマップダッシュボードへのボタン */
 #tenko .tk-mlink { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 12px; }
 #tenko .tk-mlink .tk-msub { margin: 0; }
+#tenko .tk-chart .tk-hit { cursor: pointer; }
+#tenko .tk-chart .tk-hit:hover { fill: rgba(42, 120, 214, .08); }
 #tenko .tk-mnote { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: #8a5a00; }
 /* 項目名の横の小さな補足（例：運行日「開くと前日を表示」） */
 #tenko .tk-hint { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--tk-gray); white-space: nowrap; }

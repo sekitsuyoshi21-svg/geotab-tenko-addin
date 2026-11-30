@@ -653,8 +653,9 @@
           (last ? 'font-weight="700" fill="' + CHART.ink + '"' : 'fill="' + CHART.muted + '"') + '>' + (last ? '前日' : days[i].short) + '</text>' +
           '<text x="' + (ml + i * band + band / 2) + '" y="' + (H - mb + 26) + '" text-anchor="middle" font-size="9" fill="' + CHART.muted + '">' + days[i].wd + '</text>';
         // マウスを乗せた時の当たり判定（棒より広く、プロットの高さいっぱい）
-        s += '<rect class="tk-hit" x="' + (ml + i * band) + '" y="' + mt + '" width="' + band + '" height="' + ph + '" fill="transparent" ' +
-          'data-tip="' + esc(days[i].label + '：' + (integer ? v : Math.round(v)) + unit) + '"/>';
+        // クリックすると、その日だけの軌跡・警報をヒートマップダッシュボードで開く（data-day：0＝最初の日）
+        s += '<rect class="tk-hit" data-day="' + i + '" x="' + (ml + i * band) + '" y="' + mt + '" width="' + band + '" height="' + ph + '" fill="transparent" ' +
+          'data-tip="' + esc(days[i].label + '：' + (integer ? v : Math.round(v)) + unit + '（クリックでこの日の地図）') + '"/>';
       });
       return s + '</svg>';
     }
@@ -672,7 +673,8 @@
       chartRow = row;
       var html = '<div class="tk-mlink"><button type="button" id="tk-to-heatmap" class="tk-btn tk-primary">ヒートマップで軌跡と警報の場所を見る</button>' +
         '<span class="tk-msub">ヒートマップダッシュボードを、この' + (current.unit === 'driver' ? 'ドライバー' : '車両') + 'と ' +
-        md(current.baseStart) + '〜' + md(current.dayStart) + '（' + n + '日間）で絞り込んで開きます</span></div>' +
+        md(current.baseStart) + '〜' + md(current.dayStart) + '（' + n + '日間）で絞り込んで開きます。' +
+        '<b>グラフの棒をクリックすると、その日だけ</b>の軌跡と警報を表示します</span></div>' +
         '<div class="tk-mgrid">' +
         panel('走行距離', '前日 ' + Math.round(row.dayKm) + ' km ／ 7日計 ' + Math.round(row.baseKm) + ' km',
           weekChart(row.kmByDay, days, ' km', false));
@@ -709,10 +711,14 @@
     // ヒートマップダッシュボードへ：車両（またはドライバー）と8日間の期間をブラウザーに書いてから、その画面に移る。
     // 2つのAdd-Inは同じサイト（github.io）にあるので、ブラウザーの保存領域を共有できる。
     var chartRow = null;
-    function goHeatmap() {
+    // dayIdx を渡すと、その1日だけ（0＝8日間の最初の日、7＝前日）。渡さなければ8日間すべて
+    function goHeatmap(dayIdx) {
       if (!chartRow || !current) return;
+      var one = typeof dayIdx === 'number' && dayIdx >= 0;
+      var from = one ? addDays(current.baseStart, dayIdx) : current.baseStart;
+      var to = one ? addDays(current.baseStart, dayIdx + 1) : addDays(current.dayStart, 1);
       var req = { unit: current.unit, id: chartRow.id, name: chartRow.name,
-        from: current.baseStart.getTime(), to: addDays(current.dayStart, 1).getTime(), ts: Date.now() };
+        from: from.getTime(), to: to.getTime(), ts: Date.now() };
       try { localStorage.setItem(CONFIG.heatmap.handoffKey, JSON.stringify(req)); } catch (e) { /* ignore */ }
       var moved = false;
       if (state && typeof state.gotoPage === 'function') {
@@ -720,6 +726,7 @@
       }
       if (moved) { closeChart(); return; }
       var b = $('tk-to-heatmap');
+      if ($('tk-modal-body').querySelector('.tk-mnote')) return;
       b.insertAdjacentHTML('afterend', '<p class="tk-mnote">自動で移動できませんでした。左のメニューから「ヒートマップダッシュボード」を開いてください（10分以内なら、この条件で表示されます）。</p>');
       b.disabled = true;
     }
@@ -969,7 +976,10 @@
         openChart(x.row);
       });
       $('tk-modal-close').addEventListener('click', closeChart);
-      $('tk-modal-body').addEventListener('click', function (ev) { if (ev.target.id === 'tk-to-heatmap') goHeatmap(); });
+      $('tk-modal-body').addEventListener('click', function (ev) {
+        if (ev.target.id === 'tk-to-heatmap') goHeatmap();
+        else if (ev.target.getAttribute && ev.target.getAttribute('data-day') != null) goHeatmap(+ev.target.getAttribute('data-day'));
+      });
       $('tk-modal').addEventListener('click', function (ev) { if (ev.target.id === 'tk-modal') closeChart(); });
       document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('tk-modal').hidden) closeChart(); });
       $('tk-modal-body').addEventListener('mousemove', function (ev) {

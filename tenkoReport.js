@@ -11,6 +11,9 @@
   // ===== 設定（運用に合わせて変更） =====================================
   var CONFIG = {
     baselineDays: 7,          // 比較対象：前日より前の何日間か
+    // ヒートマップダッシュボード（別のAdd-In）を開くときの画面名と、条件を渡すときのキー
+    // 画面名は、ヒートマップダッシュボードを開いたときのアドレスの「#」の後ろ（「,」より前）
+    heatmap: { page: 'addin-camera_safety_dashboard-cameraSafety', handoffKey: 'j21:handoff:heatmap' },
     minDistanceKm: 20,        // 前日の走行距離がこれ未満なら「参考」扱い
     thresholds: {
       upRatio: 1.5,           // 前日の発生率が平均の1.5倍以上 → 増加
@@ -666,7 +669,11 @@
       var panel = function (title, sub, svg) {
         return '<section class="tk-mpanel"><h3>' + esc(title) + '</h3><p class="tk-msub">' + sub + '</p>' + svg + '</section>';
       };
-      var html = '<div class="tk-mgrid">' +
+      chartRow = row;
+      var html = '<div class="tk-mlink"><button type="button" id="tk-to-heatmap" class="tk-btn tk-primary">ヒートマップで軌跡と警報の場所を見る</button>' +
+        '<span class="tk-msub">ヒートマップダッシュボードを、この' + (current.unit === 'driver' ? 'ドライバー' : '車両') + 'と ' +
+        md(current.baseStart) + '〜' + md(current.dayStart) + '（' + n + '日間）で絞り込んで開きます</span></div>' +
+        '<div class="tk-mgrid">' +
         panel('走行距離', '前日 ' + Math.round(row.dayKm) + ' km ／ 7日計 ' + Math.round(row.baseKm) + ' km',
           weekChart(row.kmByDay, days, ' km', false));
       var unset = unsetKeys();
@@ -697,6 +704,24 @@
     function closeChart() {
       $('tk-modal').hidden = true;
       $('tk-tip').hidden = true;
+    }
+
+    // ヒートマップダッシュボードへ：車両（またはドライバー）と8日間の期間をブラウザーに書いてから、その画面に移る。
+    // 2つのAdd-Inは同じサイト（github.io）にあるので、ブラウザーの保存領域を共有できる。
+    var chartRow = null;
+    function goHeatmap() {
+      if (!chartRow || !current) return;
+      var req = { unit: current.unit, id: chartRow.id, name: chartRow.name,
+        from: current.baseStart.getTime(), to: addDays(current.dayStart, 1).getTime(), ts: Date.now() };
+      try { localStorage.setItem(CONFIG.heatmap.handoffKey, JSON.stringify(req)); } catch (e) { /* ignore */ }
+      var moved = false;
+      if (state && typeof state.gotoPage === 'function') {
+        try { state.gotoPage(CONFIG.heatmap.page); moved = true; } catch (e) { moved = false; }
+      }
+      if (moved) { closeChart(); return; }
+      var b = $('tk-to-heatmap');
+      b.insertAdjacentHTML('afterend', '<p class="tk-mnote">自動で移動できませんでした。左のメニューから「ヒートマップダッシュボード」を開いてください（10分以内なら、この条件で表示されます）。</p>');
+      b.disabled = true;
     }
 
     var RULE_HINT = /ブレーキ|制動|加速|発進|速度|スピード|brak|accel|jackrabbit|speed/i;
@@ -832,6 +857,7 @@
       var target = parseYmd($('tk-date').value);
       loadRaw(api, state, target, $('tk-group').value, categoriesFor($('tk-group').value)).then(function (raw) {
         current = aggregate(raw, $('tk-unit').value);
+        current.unit = $('tk-unit').value;
         $('tk-period').textContent = periodText(raw, current.unknownKm);
         showMsg(current.rows.length ? '' : '前日に運行した対象がありません。日付・グループ・集計単位を確認してください。');
         populateFilters();
@@ -943,6 +969,7 @@
         openChart(x.row);
       });
       $('tk-modal-close').addEventListener('click', closeChart);
+      $('tk-modal-body').addEventListener('click', function (ev) { if (ev.target.id === 'tk-to-heatmap') goHeatmap(); });
       $('tk-modal').addEventListener('click', function (ev) { if (ev.target.id === 'tk-modal') closeChart(); });
       document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('tk-modal').hidden) closeChart(); });
       $('tk-modal-body').addEventListener('mousemove', function (ev) {

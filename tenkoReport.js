@@ -1340,6 +1340,11 @@
         '<div class="tk-mgrid">' +
         panel('走行距離', '前日 ' + Math.round(row.dayKm) + ' km ／ 7日計 ' + Math.round(row.baseKm) + ' km',
           weekChart(row.kmByDay, days, ' km', false));
+      // 輸送回数（センターを出て配送し、戻った回数。戻らずに終わった便も1回）
+      if (row.runs) {
+        html += panel('輸送回数（回）', '前日 ' + row.runs.day + '回（センター帰着 ' + row.runs.back + '回）・' + CONFIG.baselineDays + '日平均 ' +
+          (row.runs.base == null ? '–' : row.runs.base.toFixed(1)) + '回（運行した日の平均）', weekChart(row.runs.byDay, days, '回', true));
+      }
       if (row.score) {
         html += panel('安全スコア（点）', '前日 ' + row.score.day + '点 ・ ' + CONFIG.baselineDays + '日 ' + (row.score.base == null ? '–' : row.score.base + '点') +
           '（危険度の高い警報と速度超過で計算・100点満点）', weekChart(row.score.byDay, days, '点', true));
@@ -1359,10 +1364,11 @@
       html += '</div>';
 
       // 表で見る（色だけに頼らない・数値を確認できるように）
-      html += '<div class="tk-mtable-wrap"><table class="tk-mtable"><thead><tr><th>日付</th><th>走行距離</th>' +
+      html += '<div class="tk-mtable-wrap"><table class="tk-mtable"><thead><tr><th>日付</th><th>走行距離</th>' + (row.runs ? '<th>輸送回数</th>' : '') +
         cats.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr></thead><tbody>';
       days.forEach(function (d, i) {
         html += '<tr' + (i === n - 1 ? ' class="is-target"' : '') + '><td>' + esc(d.label) + '</td><td>' + Math.round(row.kmByDay[i]) + ' km</td>' +
+          (row.runs ? '<td>' + row.runs.byDay[i] + '回</td>' : '') +
           cats.map(function (c) { return '<td>' + c.byDay[i] + '回</td>'; }).join('') + '</tr>';
       });
       html += '</tbody></table></div>' +

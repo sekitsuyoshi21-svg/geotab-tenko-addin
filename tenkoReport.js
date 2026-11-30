@@ -15,7 +15,7 @@
     // 画面名は、ヒートマップダッシュボードを開いたときのアドレスの「#」の後ろ（「,」より前）
     heatmap: { page: 'addin-camera_safety_dashboard-cameraSafety', handoffKey: 'j21:handoff:heatmap' },
     // 安全スコア：ヒートマップダッシュボードと同じ計算。
-    //  危険度の高い警報（重大）だけを重み付きで数え、100kmあたりの点数 r から 100 × e^(−r/20)。走行が50km未満なら50kmとして計算。
+    //  危険度の高い警報（重大）と速度超過を重み付きで数え（脇見は1日10回まで）、100kmあたりの点数 r から 100 × e^(−r/20)。走行が50km未満なら50kmとして計算。
     //  警報の種類はルール名で判定（ヒートマップダッシュボードの一覧と同じ並び・同じ言葉。上から順に当てはめる）。
     //  モービルアイ（ME）の警報と、急ブレーキ・速度超過などの標準ルールはスコアに入れない
     score: {
@@ -31,18 +31,29 @@
         { sev: 'crit', w: 8, label: '衝突検知', re: /collision|crash|accident|衝突|事故|衝撃/i },
         { sev: 'crit', w: 5, label: 'スマホ使用', re: /phone|cell|携帯|スマホ|通話/i },
         { sev: 'crit', w: 4, label: '視線下向き', re: /look(ing)?\s*down|head\s*down|gaze\s*down|eyes?\s*down|視線.*下|下向き/i },
-        { sev: 'crit', w: 4, label: '脇見', re: /distract|inattent|脇見|わき見|よそ見/i },
+        // 脇見：重み2で、1日（対象ごと）10回までだけ数える（カメラの反応が多い日に0点近くまで下がりすぎないように）
+        { sev: 'crit', w: 2, cap: 10, label: '脇見', re: /distract|inattent|脇見|わき見|よそ見/i },
         { sev: 'warn', w: 2, re: /yawn|あくび/i },
-        { sev: 'crit', w: 5, label: '居眠り・疲労', re: /fatigue|drows|居眠り|眠気|疲労/i }
-        // これより下（車間・シートベルト・急ブレーキなど）は「注意」以下なのでスコアに入らない
+        { sev: 'crit', w: 5, label: '居眠り・疲労', re: /fatigue|drows|居眠り|眠気|疲労/i },
+        // ここから下は「注意」。速度超過（score: true）だけスコアに入れる。ほかは並び順をそろえるためだけに置いている
+        { sev: 'warn', w: 0, re: /tailgat|close\s*follow|following\s*distance|車間/i },
+        { sev: 'warn', w: 0, re: /seat\s*belt|シートベルト/i },
+        { sev: 'warn', w: 0, re: /rolling\s*stop|stop\s*sign|一時停止/i },
+        { sev: 'warn', w: 0, re: /lane|straddl|車線|はみ出/i },
+        { sev: 'warn', w: 0, re: /harsh\s*brak|hard\s*brak|急ブレーキ|急制動|急減速/i },
+        { sev: 'warn', w: 0, re: /harsh\s*accel|hard\s*accel|jackrabbit|急加速|急発進/i },
+        { sev: 'warn', w: 0, re: /corner|急ハンドル|急旋回|急カーブ/i },
+        { sev: 'warn', w: 0, re: /speed\s*(limit\s*)?sign|traffic\s*sign|速度標識|標識/i },
+        { sev: 'warn', w: 2, score: true, label: '速度超過', re: /speed|速度超過|スピード/i }
       ],
+      speedRuleId: 'RulePostedSpeedingId',   // 標準の速度超過ルール（名前に関係なく速度超過としてスコアに入れる）
       // 判定とコメントへの反映（ヒートマップダッシュボードの色分けと同じ：okScore 以上＝緑、lowScore 以上＝黄、未満＝赤）
       //  注意：前日のスコアが黄または赤（okScore 点未満）
       //  改善：普段（7日間）は黄または赤だったのが、前日は緑（okScore 点以上）
       lowScore: 60, okScore: 80,
-      warnComment: '安全スコアが{day}点でした（{days}日間は{base}）。前日は危険度の高い警報（{detail}）が出ています。運転中の注意力や体調について確認しましょう。',
-      betterComment: '安全スコアが{base}から{day}点に上がりました。危険度の高い警報が減っています。この調子で続けましょう。',
-      noteComment: '前日は危険度の高い警報（{detail}）がありました（安全スコア{day}点）。'
+      warnComment: '安全スコアが{day}点でした（{days}日間は{base}）。前日は安全スコアを下げる警報（{detail}）が出ています。運転中の注意力や体調について確認しましょう。',
+      betterComment: '安全スコアが{base}から{day}点に上がりました。スコアを下げる警報が減っています。この調子で続けましょう。',
+      noteComment: '前日は安全スコアを下げる警報（{detail}）がありました（安全スコア{day}点）。'
     },
     // 燃費：車両の「燃料使用量の累計（Device total fuel）」の、日の変わり目ごとの値の差を1日の使用量にする
     fuel: { diagId: 'DiagnosticDeviceTotalFuelId', maxKmPerL: 60, chunk: 300 },
@@ -194,13 +205,25 @@
     });
   }
 
-  // 安全スコアに入れるルール（重大な警報）：[{id, w}]
+  // 安全スコアに入れるルール（重大な警報と速度超過）：[{id, w, label, cap}]
   function scoreRulesOf(rules) {
     var S = CONFIG.score;
-    return rules.filter(function (r) { return !S.knownRules[r.id] && !CONFIG.meRule.test(r.name || ''); }).map(function (r) {
+    var speed = S.types.filter(function (x) { return x.score; })[0];
+    return rules.map(function (r) {
+      if (r.id === S.speedRuleId) return { id: r.id, w: speed.w, label: speed.label };
+      if (S.knownRules[r.id] || CONFIG.meRule.test(r.name || '')) return null;
       var t = S.types.filter(function (x) { return x.re.test(r.name || ''); })[0];
-      return t && t.sev === 'crit' ? { id: r.id, w: t.w, label: t.label } : null;
+      return t && (t.sev === 'crit' || t.score) ? { id: r.id, w: t.w, label: t.label, cap: t.cap || 0 } : null;
     }).filter(Boolean);
+  }
+  // 1日あたりの上限（脇見の10回など）を数える。take(key, cap) が false なら上限を超えた分（点数に入れない）
+  function makeCapper() {
+    var used = {};
+    return function (key, cap) {
+      if (!cap) return true;
+      used[key] = (used[key] || 0) + 1;
+      return used[key] <= cap;
+    };
   }
   function loadScoreEvents(api, raw, range) {
     if (!raw.scoreRules.length) return Promise.resolve();
@@ -388,9 +411,11 @@
         if (!s || !allowed[devId]) return;
         var drvId = idOf(ev.driver);
         if (unit === 'driver' && (!drvId || UNKNOWN_DRIVER[drvId])) drvId = driverFromTrip(devId, ev.activeFrom);
-        fn(s, keyOf(devId, drvId), dayIdx(ev.activeFrom));
+        // abs：前の期間の初日から数えた日（脇見の1日あたりの上限を、前の期間も含めて日ごとに数えるため）
+        fn(s, keyOf(devId, drvId), dayIdx(ev.activeFrom), devId, Math.floor((new Date(ev.activeFrom).getTime() - tPrev) / 86400000));
       });
     };
+    var takeFleet = makeCapper(), takeEnt = makeCapper();
     catsUsed.forEach(function (cat) {
       cat.ruleIds.forEach(function (rid) {
         eachEvent(rid, function (s, key, di) {
@@ -401,17 +426,21 @@
       });
     });
     raw.scoreRules.forEach(function (r) {
-      eachEvent(r.id, function (s, key, di) {
-        fleet.pts[s] += r.w;
-        if (s === 'cur') fleet.pts.byDay[di] += r.w;
+      eachEvent(r.id, function (s, key, di, devId, abs) {
+        // 全体：車両ごと・1日ごとに上限を数える
+        if (takeFleet(devId + '|' + abs + '|' + r.label, r.cap)) {
+          fleet.pts[s] += r.w;
+          if (s === 'cur') fleet.pts.byDay[di] += r.w;
+        }
         if (!key) return;
         var e = ent(key);
-        e.pts[s] += r.w;
-        if (s === 'cur') {
-          e.pts.byDay[di] += r.w;
+        if (s === 'cur') {   // 回数の表示は上限に関係なく実際の回数
           e.crit[r.label] = (e.crit[r.label] || 0) + 1;
           e.critByDay[di][r.label] = (e.critByDay[di][r.label] || 0) + 1;   // 日ごとの内訳（スコアが下がった原因）
         }
+        if (!takeEnt(key + '|' + abs + '|' + r.label, r.cap)) return;
+        e.pts[s] += r.w;
+        if (s === 'cur') e.pts.byDay[di] += r.w;
       });
     });
 
@@ -634,7 +663,9 @@
         total: total, assigned: assigned, known: known };
     });
 
-    // 安全スコア用の警報（重大な警報）を、項目と同じやり方で車両・ドライバーに割り当てる
+    // 安全スコア用の警報（重大な警報と速度超過）を、項目と同じやり方で車両・ドライバーに割り当てる
+    // 脇見などの上限（cap）は、対象ごと・1日ごとに数える。回数の表示（dayTypes）は上限に関係なく実際の回数
+    var take = makeCapper();
     raw.scoreRules.forEach(function (r) {
       (raw.scoreEvents[r.id] || []).forEach(function (ev) {
         var s = slot(ev.activeFrom);
@@ -644,10 +675,11 @@
         if (!drvId || UNKNOWN_DRIVER[drvId]) drvId = driverFromTrip(devId, ev.activeFrom);
         var key = keyOf(devId, drvId);
         if (!key) return;
-        var p = ent(key).pts;
-        p[s] += r.w;
-        p.byDay[dayIndex(ev.activeFrom)] += r.w;
+        var p = ent(key).pts, di = dayIndex(ev.activeFrom);
         if (s === 'day') p.dayTypes[r.label] = (p.dayTypes[r.label] || 0) + 1;
+        if (!take(key + '|' + di + '|' + r.label, r.cap)) return;
+        p[s] += r.w;
+        p.byDay[di] += r.w;
       });
     });
 
@@ -876,9 +908,9 @@
     // 安全スコアの列（前日と7日間。ヒートマップダッシュボードと同じ計算）
     function scoreCellHtml(r) {
       var s = r.score;
-      if (!s) return '<td class="tk-score na" title="カメラの重大な警報（脇見・スマホ使用・居眠り・衝突など）のルールが見つからないため計算できません">—</td>';
+      if (!s) return '<td class="tk-score na" title="スコアに使う警報（脇見・スマホ使用・居眠り・衝突・速度超過など）のルールが見つからないため計算できません">—</td>';
       var drop = s.base != null && s.day <= s.base - 10;   // 普段より10点以上低い
-      return '<td class="tk-score" title="危険度の高い警報（脇見・スマホ使用・居眠り・衝突など）だけで計算。100点満点">' +
+      return '<td class="tk-score" title="危険度の高い警報（脇見・スマホ使用・居眠り・衝突など）と速度超過で計算（脇見は1日10回まで）。100点満点">' +
         '<div class="cnt ' + scoreCls(s.day) + '">' + s.day + '<small>点</small>' + (drop ? '<span class="tk-arrow">▼</span>' : '') + '</div>' +
         '<div class="rate">' + CONFIG.baselineDays + '日 ' + (s.base == null ? '–' : s.base + '点') + '</div></td>';
     }
@@ -1123,7 +1155,7 @@
           weekChart(row.kmByDay, days, ' km', false));
       if (row.score) {
         html += panel('安全スコア（点）', '前日 ' + row.score.day + '点 ・ ' + CONFIG.baselineDays + '日 ' + (row.score.base == null ? '–' : row.score.base + '点') +
-          '（危険度の高い警報だけで計算・100点満点）', weekChart(row.score.byDay, days, '点', true));
+          '（危険度の高い警報と速度超過で計算・100点満点）', weekChart(row.score.byDay, days, '点', true));
       }
       if (row.fuel) {
         var f2 = function (v) { return v == null ? '–' : v.toFixed(2); };
@@ -1479,7 +1511,7 @@
       return '<section class="mr-sec"><h2>日ごとの記録</h2><table class="mr-table mr-num"><thead><tr><th class="l">日付</th><th>走行距離<br><small>km</small></th>' +
         mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回</small></th>'; }).join('') +
         (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
-        (m.hasScore ? '<th>安全スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>危険度の高い警報</small></th>' : '') +
+        (m.hasScore ? '<th>安全スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>スコアを下げた警報</small></th>' : '') +
         '<th>最長の連続運転</th><th>運転時間<br><small>合計</small></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></section>';
     }
 
@@ -1653,7 +1685,7 @@
       // ---- 1人（1台）の時：警報の内訳と日ごとの記録 ----
       if (P) {
         var critP = Object.keys(P.crit).sort(function (a, b) { return P.crit[b] - P.crit[a]; }).map(function (k) { return k + ' ' + P.crit[k] + '回'; }).join('・');
-        h += '<section class="mr-sec"><h2>危険度の高い警報の内訳</h2><p>' + (m.hasScore ? (critP || 'なし（期間中、危険度の高い警報はありませんでした）') : 'カメラの重大な警報のルールが見つからないため、表示できません。') +
+        h += '<section class="mr-sec"><h2>安全スコアを下げた警報の内訳</h2><p>' + (m.hasScore ? (critP || 'なし（期間中、スコアを下げる警報はありませんでした）') : 'スコアに使う警報のルールが見つからないため、表示できません。') +
           (P.driveOverDays ? '　／　休憩不足 ' + P.driveOverDays + '日（最長 ' + fmtDur(P.maxCont) + '）' : '') + '</p></section>';
         h += mrDailyHtml(m);
       }
@@ -1664,7 +1696,7 @@
       if (P) { /* 個人の時は出さない */ }
       else if (!focus.length) h += '<p>該当なし。期間中、安全スコアはすべて' + S.okScore + '点以上で、休憩不足もありませんでした。</p>';
       else {
-        h += '<table class="mr-table"><thead><tr><th class="l">' + (isDev ? '車両' : 'ドライバー') + '</th><th class="l">安全スコア</th><th class="l">危険度の高い警報の内訳</th><th class="l">休憩不足</th></tr></thead><tbody>' +
+        h += '<table class="mr-table"><thead><tr><th class="l">' + (isDev ? '車両' : 'ドライバー') + '</th><th class="l">安全スコア</th><th class="l">スコアを下げた警報の内訳</th><th class="l">休憩不足</th></tr></thead><tbody>' +
           focus.map(function (r) {
             var crit = Object.keys(r.crit).sort(function (a, b) { return r.crit[b] - r.crit[a]; }).map(function (k) { return k + ' ' + r.crit[k] + '回'; }).join('・');
             return '<tr><td class="l"><b>' + esc(r.name) + '</b></td>' +
@@ -1678,7 +1710,7 @@
       if (m.withNotes) h += mrNotesHtml(m);
 
       h += '<footer class="mr-foot"><p>※急ブレーキ・急加速・速度超過は、点呼支援レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
-        (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（カメラの危険度の高い警報だけで計算・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
+        (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見は1日10回まで・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
         '<p>※休憩不足：1日の中で連続運転が4時間を超え、合計30分以上（1回10分以上）の休憩がなかった日の数です。</p>' +
         '<p>※数値は確認の補助です。走行条件（道路・天候・積載など）も踏まえて管理者が判断してください。</p></footer></article>';
       $('tk-mr-out').innerHTML = h;

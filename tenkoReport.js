@@ -27,15 +27,22 @@
         { sev: 'info', w: 0, re: /road.*adjust|adjustment\s*required|調整推奨|調整が必要/i },
         { sev: 'info', w: 0, re: /dismount|camera\s*removed|取り外し|取外し/i },
         { sev: 'info', w: 0, re: /camera\s*(blocked|covered|tamper)|遮/i },
-        { sev: 'crit', w: 5, re: /near\s*collision|forward\s*collision|ニア.*衝突|衝突.*(警告|寸前|回避|注意)|前方衝突|追突/i },
-        { sev: 'crit', w: 8, re: /collision|crash|accident|衝突|事故|衝撃/i },
-        { sev: 'crit', w: 5, re: /phone|cell|携帯|スマホ|通話/i },
-        { sev: 'crit', w: 4, re: /look(ing)?\s*down|head\s*down|gaze\s*down|eyes?\s*down|視線.*下|下向き/i },
-        { sev: 'crit', w: 4, re: /distract|inattent|脇見|わき見|よそ見/i },
+        { sev: 'crit', w: 5, label: '衝突警告', re: /near\s*collision|forward\s*collision|ニア.*衝突|衝突.*(警告|寸前|回避|注意)|前方衝突|追突/i },
+        { sev: 'crit', w: 8, label: '衝突検知', re: /collision|crash|accident|衝突|事故|衝撃/i },
+        { sev: 'crit', w: 5, label: 'スマホ使用', re: /phone|cell|携帯|スマホ|通話/i },
+        { sev: 'crit', w: 4, label: '視線下向き', re: /look(ing)?\s*down|head\s*down|gaze\s*down|eyes?\s*down|視線.*下|下向き/i },
+        { sev: 'crit', w: 4, label: '脇見', re: /distract|inattent|脇見|わき見|よそ見/i },
         { sev: 'warn', w: 2, re: /yawn|あくび/i },
-        { sev: 'crit', w: 5, re: /fatigue|drows|居眠り|眠気|疲労/i }
+        { sev: 'crit', w: 5, label: '居眠り・疲労', re: /fatigue|drows|居眠り|眠気|疲労/i }
         // これより下（車間・シートベルト・急ブレーキなど）は「注意」以下なのでスコアに入らない
-      ]
+      ],
+      // 判定とコメントへの反映
+      //  注意：前日のスコアが lowScore 点未満、または普段（7日間）より dropPts 点以上低く okScore 点未満
+      //  改善：普段より upPts 点以上高い
+      lowScore: 60, okScore: 80, dropPts: 10, upPts: 20,
+      warnComment: '安全スコアが{day}点でした（{days}日間は{base}）。前日は危険度の高い警報（{detail}）が出ています。運転中の注意力や体調について確認しましょう。',
+      betterComment: '安全スコアが{base}から{day}点に上がりました。危険度の高い警報が減っています。この調子で続けましょう。',
+      noteComment: '前日は危険度の高い警報（{detail}）がありました（安全スコア{day}点）。'
     },
     // 燃費：車両の「燃料使用量の累計（Device total fuel）」の、日の変わり目ごとの値の差を1日の使用量にする
     fuel: { diagId: 'DiagnosticDeviceTotalFuelId', maxKmPerL: 60, chunk: 300 },
@@ -188,7 +195,7 @@
     var S = CONFIG.score;
     return rules.filter(function (r) { return !S.knownRules[r.id] && !CONFIG.meRule.test(r.name || ''); }).map(function (r) {
       var t = S.types.filter(function (x) { return x.re.test(r.name || ''); })[0];
-      return t && t.sev === 'crit' ? { id: r.id, w: t.w } : null;
+      return t && t.sev === 'crit' ? { id: r.id, w: t.w, label: t.label } : null;
     }).filter(Boolean);
   }
   function loadScoreEvents(api, raw, range) {
@@ -325,7 +332,7 @@
           id: key,
           name: unit === 'driver' ? (userName[key] || key) : (devName[key] || key),
           dayKm: 0, baseKm: 0, c: c, kmByDay: zeros(), dayTrips: [],   // dayTrips：前日の走行（連続運転時間の計算用）
-          pts: { day: 0, base: 0, byDay: zeros() },   // 安全スコア用の重み付き点数
+          pts: { day: 0, base: 0, byDay: zeros(), dayTypes: {} },   // 安全スコア用の重み付き点数（dayTypes：前日の種類別の回数）
           kmDevDay: {},                                // 車両ごと・日ごとの走行距離（燃費の計算用）
           devs: {}, drvs: {}   // 前日にこの対象と組んだ車両／ドライバー（絞り込み用）
         };
@@ -424,6 +431,7 @@
         var p = ent(key).pts;
         p[s] += r.w;
         p.byDay[dayIndex(ev.activeFrom)] += r.w;
+        if (s === 'day') p.dayTypes[r.label] = (p.dayTypes[r.label] || 0) + 1;
       });
     });
 
@@ -517,6 +525,33 @@
 
     var lines = ups.map(function (c) { return CONFIG.comments[c.key].up; })
       .concat(downs.map(function (c) { return CONFIG.comments[c.key].down; }));
+
+    // 安全スコア（前日）を判定とコメントに反映
+    var S = CONFIG.score, sc = e.score, critDay = sc ? e.pts.day > 0 : false;
+    if (sc && !e.lowData) {
+      var detail = Object.keys(e.pts.dayTypes).sort(function (a, b) { return e.pts.dayTypes[b] - e.pts.dayTypes[a]; })
+        .map(function (k) { return k + ' ' + e.pts.dayTypes[k] + '回'; }).join('・');
+      var fill = function (t) {
+        return t.replace('{day}', sc.day).replace('{base}', sc.base == null ? '–' : sc.base + '点')
+          .replace('{days}', CONFIG.baselineDays).replace('{detail}', detail || 'なし');
+      };
+      var scoreText = '安全スコア：' + (sc.base == null ? '–' : sc.base) + ' → ' + sc.day + '点';
+      var scoreWarn = sc.day < S.lowScore || (sc.base != null && sc.day <= sc.base - S.dropPts && sc.day < S.okScore);
+      var scoreBetter = !scoreWarn && sc.base != null && sc.day >= sc.base + S.upPts;
+      if (scoreWarn) {
+        e.status = 'warn';
+        e.changes.push({ trend: 'up', text: scoreText + (detail ? '（' + detail + '）' : '') });
+        lines.push(fill(S.warnComment));
+      } else if (scoreBetter) {
+        if (e.status !== 'warn') e.status = 'better';
+        e.changes.push({ trend: 'down', text: scoreText });
+        lines.push(fill(S.betterComment));
+      } else if (critDay) {
+        if (e.status === 'good') e.status = 'flat';
+        lines.push(fill(S.noteComment));
+      }
+    }
+    if (critDay && allZero && !lines.length) allZero = false;   // 重大な警報があった日は「記録がありませんでした」と言わない
 
     // 連続運転時間の休憩不足は、ほかの判定より優先して「注意」にする
     var driveOver = !!(e.drive && e.drive.exceeded);

@@ -200,6 +200,15 @@
 #tenko .tk-drive-rule .tk-rule-count { font-weight: 400; color: var(--tk-gray); }
 #tenko .tk-drive-rule .tk-rule-count.tk-drive-over { color: var(--tk-red); font-weight: 700; }
 #tenko .tk-drive-rule-body { padding: 6px 8px; } /* プルダウンと同じ高さ（33px）にするため */
+/* 「対象」の名前の切り替え（車両番号／ドライバー名） */
+#tenko .tk-th-target { white-space: nowrap; }
+#tenko .tk-seg { display: inline-flex; margin-left: 10px; border: 1px solid #c5cfdc; border-radius: 6px; overflow: hidden; vertical-align: middle; background: #fff; }
+#tenko .tk-seg button { font: inherit; font-size: 12px; font-weight: 600; padding: 2px 10px; border: 0; background: #fff; color: var(--tk-gray); cursor: pointer; }
+#tenko .tk-seg button + button { border-left: 1px solid #c5cfdc; }
+#tenko .tk-seg button.on { background: var(--tk-blue); color: #fff; }
+#tenko .tk-sublabel { font-size: 12px; color: var(--tk-gray); margin: 1px 0 2px; }
+#tenko .tk-sublabel.unknown { color: #8a5a00; }
+@media print { #tenko .tk-seg { display: none; } }
 /* 安全スコア・燃費の列 */
 #tenko .tk-score .cnt, #tenko .tk-fuel .cnt { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #tenko .tk-score .cnt small, #tenko .tk-fuel .cnt small { font-size: 12px; font-weight: 400; margin-left: 1px; }

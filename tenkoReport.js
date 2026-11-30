@@ -597,6 +597,31 @@
         (d.exceeded ? '<div class="tk-drive-flag">⚠ 休憩不足</div>' : '<div class="tk-drive-okflag">休憩OK</div>') + '</td>';
     }
 
+    // 「対象」の名前の出し方：車両番号／ドライバー名（集計のしかたは変えず、名前だけ切り替える。このブラウザに保存）
+    var LABEL_STORE_KEY = 'tenkoReport:labelBy';
+    var labelBy = store.get(LABEL_STORE_KEY) === 'driver' ? 'driver' : 'device';
+    // 前日にその行で使われた車両・ドライバーの名前の一覧
+    function namesOf(r, kind) {
+      var map = {};
+      if (kind === 'driver') current.users.forEach(function (u) { map[u.id] = u.name; });
+      else current.vehicleOpts.forEach(function (d) { map[d.id] = d.name; });
+      return Object.keys(kind === 'driver' ? r.drvs : r.devs).map(function (id) { return map[id] || id; })
+        .sort(function (a, b) { return String(a).localeCompare(String(b), 'ja'); });
+    }
+    // main：大きく出す名前、sub：もう一方（小さく）
+    function labelOf(r) {
+      var drv = namesOf(r, 'driver'), dev = namesOf(r, 'device');
+      var drvText = drv.length ? drv.join('、') : 'ドライバー不明';
+      var devText = dev.join('、') || r.name;
+      return labelBy === 'driver' ? { main: drvText, sub: devText, unknown: !drv.length } : { main: devText, sub: drv.length ? drvText : '', unknown: false };
+    }
+    function syncLabelSwitch() {
+      Array.prototype.forEach.call(document.querySelectorAll('#tk-labelby button'), function (b) {
+        var on = b.getAttribute('data-label') === labelBy;
+        b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+
     // 安全スコアの列（前日と7日間。ヒートマップダッシュボードと同じ計算）
     function scoreCellHtml(r) {
       var s = r.score;
@@ -747,11 +772,13 @@
       var html = shown.map(function (r) {
         var n = noteOf(r);
         var idx = all.indexOf(r);
+        var lb = labelOf(r);
         var changes = r.changes.length
           ? '<ul class="tk-changes">' + r.changes.map(function (c) { return '<li class="' + c.trend + '">' + esc(c.text) + '</li>'; }).join('') + '</ul>'
           : '<span class="tk-none">—</span>';
         return '<tr class="st-' + r.status + (n.checked ? ' is-checked' : '') + '" data-idx="' + idx + '">' +
-          '<td><button type="button" class="tk-name tk-name-link" title="過去' + (CONFIG.baselineDays + 1) + '日間のグラフを表示">' + esc(r.name) + '</button>' +
+          '<td><button type="button" class="tk-name tk-name-link" title="過去' + (CONFIG.baselineDays + 1) + '日間のグラフを表示">' + esc(lb.main) + '</button>' +
+          (lb.sub ? '<div class="tk-sublabel' + (lb.unknown ? ' unknown' : '') + '">' + (labelBy === 'driver' ? '車両：' : 'ドライバー：') + esc(lb.sub) + '</div>' : '') +
           '<div class="tk-km"><span class="lbl">前日</span><b>' + Math.round(r.dayKm).toLocaleString('ja-JP') + '</b> km</div>' +
           '<div class="tk-km"><span class="lbl">' + CONFIG.baselineDays + '日計</span><b>' + Math.round(r.baseKm).toLocaleString('ja-JP') + '</b> km' +
           '<span class="avg">（平均 ' + Math.round(r.baseKm / CONFIG.baselineDays).toLocaleString('ja-JP') + 'km/日）</span></div></td>' +
@@ -871,7 +898,8 @@
       html += '</tbody></table></div>' +
         '<p class="tk-msub">棒グラフは日ごとの回数です。判定（注意・改善）は走行100kmあたりの回数で比べています。</p>';
 
-      $('tk-modal-title').textContent = row.name + '　過去' + n + '日間の推移';
+      var lbm = labelOf(row);
+      $('tk-modal-title').textContent = lbm.main + (lbm.sub ? '（' + lbm.sub + '）' : '') + '　過去' + n + '日間の推移';
       $('tk-modal-body').innerHTML = html;
       $('tk-modal').hidden = false;
       $('tk-modal-close').focus();
@@ -891,7 +919,7 @@
       var one = typeof dayIdx === 'number' && dayIdx >= 0;
       var from = one ? addDays(current.baseStart, dayIdx) : current.baseStart;
       var to = one ? addDays(current.baseStart, dayIdx + 1) : addDays(current.dayStart, 1);
-      var req = { unit: current.unit, id: chartRow.id, name: chartRow.name,
+      var req = { unit: current.unit, id: chartRow.id, name: labelOf(chartRow).main,
         from: from.getTime(), to: to.getTime(), ts: Date.now() };
       try { localStorage.setItem(CONFIG.heatmap.handoffKey, JSON.stringify(req)); } catch (e) { /* ignore */ }
       var moved = false;
@@ -1061,7 +1089,7 @@
 
     function exportCsv() {
       if (!current) return;
-      var head = ['対象', '前日走行km', CONFIG.baselineDays + '日計km'];
+      var head = ['対象', '車両（前日）', 'ドライバー（前日）', '前日走行km', CONFIG.baselineDays + '日計km'];
       CONFIG.categories.forEach(function (c) {
         head.push(c.label + '(前日回数)', c.label + '(前日/100km)', c.label + '(平均/100km)');
       });
@@ -1071,7 +1099,7 @@
       var lines = [head];
       filteredRows().forEach(function (r) {
         var n = noteOf(r);
-        var line = [r.name, Math.round(r.dayKm), Math.round(r.baseKm)];
+        var line = [labelOf(r).main, namesOf(r, 'device').join('、'), namesOf(r, 'driver').join('、'), Math.round(r.dayKm), Math.round(r.baseKm)];
         // 項目の列の並びをヘッダーと合わせる（表示しない項目は空欄）
         CONFIG.categories.forEach(function (cfg) {
           var c = r.cats.filter(function (x) { return x.key === cfg.key; })[0];
@@ -1154,6 +1182,13 @@
         openChart(x.row);
       });
       $('tk-modal-close').addEventListener('click', closeChart);
+      syncLabelSwitch();
+      $('tk-labelby').addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-label]'); if (!b) return;
+        labelBy = b.getAttribute('data-label');
+        store.set(LABEL_STORE_KEY, labelBy);
+        syncLabelSwitch(); render();
+      });
       $('tk-modal-body').addEventListener('click', function (ev) {
         if (ev.target.id === 'tk-to-heatmap') goHeatmap();
         else if (ev.target.getAttribute && ev.target.getAttribute('data-day') != null) goHeatmap(+ev.target.getAttribute('data-day'));

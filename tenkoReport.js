@@ -15,7 +15,7 @@
     // 画面名は、ヒートマップダッシュボードを開いたときのアドレスの「#」の後ろ（「,」より前）
     heatmap: { page: 'addin-camera_safety_dashboard-cameraSafety', handoffKey: 'j21:handoff:heatmap' },
     // 安全スコア：ヒートマップダッシュボードと同じ計算。
-    //  危険度の高い警報（重大）と速度超過を重み付きで数え（脇見は2秒以下を除き1回につき1）、100kmあたりの点数 r から 100 × e^(−r/20)。走行が50km未満なら50kmとして計算。
+    //  危険度の高い警報（重大）と速度超過を重み付きで数え（脇見は2秒以上を1回につき1）、100kmあたりの点数 r から 100 × e^(−r/20)。走行が50km未満なら50kmとして計算。
     //  警報の種類はルール名で判定（ヒートマップダッシュボードの一覧と同じ並び・同じ言葉。上から順に当てはめる）。
     //  モービルアイ（ME）の警報と、急ブレーキ・速度超過などの標準ルールはスコアに入れない
     score: {
@@ -31,7 +31,7 @@
         { sev: 'crit', w: 8, label: '衝突検知', re: /collision|crash|accident|衝突|事故|衝撃/i },
         { sev: 'crit', w: 5, label: 'スマホ使用', re: /phone|cell|携帯|スマホ|通話/i },
         { sev: 'crit', w: 4, label: '視線下向き', re: /look(ing)?\s*down|head\s*down|gaze\s*down|eyes?\s*down|視線.*下|下向き/i },
-        // 脇見：2秒以下は数えず（安全確認の短い視線を除く）、それより長いものを1回につき減点1（回数の上限なし）
+        // 脇見：2秒未満は数えず（安全確認の短い視線を除く）、2秒以上を1回につき減点1（回数の上限なし）
         { sev: 'crit', w: 1, minSec: 2, label: '脇見', re: /distract|inattent|脇見|わき見|よそ見/i },
         { sev: 'warn', w: 2, re: /yawn|あくび/i },
         { sev: 'crit', w: 5, label: '居眠り・疲労', re: /fatigue|drows|居眠り|眠気|疲労/i },
@@ -237,12 +237,12 @@
     }
     return isFinite(s) && s > 0 && s < 86400 ? s : null;
   }
-  // minSec のある種類（脇見）は、続いた時間が minSec 秒以下なら数えない（ミラー・左右の安全確認などの短い視線を除くため）。
+  // minSec のある種類（脇見）は、続いた時間が minSec 秒未満なら数えない（ミラー・左右の安全確認などの短い視線を除くため）。
   // 続いた時間が分からない警報は数える
   function tooShort(r, ev) {
     if (!r.minSec) return false;
     var s = evSec(ev);
-    return s != null && s <= r.minSec;
+    return s != null && s < r.minSec;
   }
   // 1日あたりの上限（脇見の10回など）を数える。take(key, cap) が false なら上限を超えた分（点数に入れない）
   function makeCapper() {
@@ -455,7 +455,7 @@
     });
     raw.scoreRules.forEach(function (r) {
       eachEvent(r.id, function (s, key, di, devId, abs, ev) {
-        if (tooShort(r, ev)) return;   // 2秒以下の脇見は数えない
+        if (tooShort(r, ev)) return;   // 2秒未満の脇見は数えない
         // 全体：車両ごと・1日ごとに上限を数える
         if (takeFleet(devId + '|' + abs + '|' + r.label, r.cap)) {
           fleet.pts[s] += r.w;
@@ -831,7 +831,7 @@
       (raw.scoreEvents[r.id] || []).forEach(function (ev) {
         var s = slot(ev.activeFrom);
         if (!s) return;
-        if (tooShort(r, ev)) return;   // 2秒以下の脇見は数えない
+        if (tooShort(r, ev)) return;   // 2秒未満の脇見は数えない
         var devId = idOf(ev.device), drvId = idOf(ev.driver);
         if (!inScope(devId)) return;
         if (!drvId || UNKNOWN_DRIVER[drvId]) drvId = driverFromTrip(devId, ev.activeFrom);
@@ -1115,7 +1115,7 @@
       var s = r.score;
       if (!s) return '<td class="tk-score na" title="スコアに使う警報（脇見・スマホ使用・居眠り・衝突・速度超過など）のルールが見つからないため計算できません">—</td>';
       var drop = s.base != null && s.day <= s.base - 10;   // 普段より10点以上低い
-      return '<td class="tk-score" title="危険度の高い警報（脇見・スマホ使用・居眠り・衝突など）と速度超過で計算（脇見：2秒以下は数えず、1回につき減点1）。100点満点">' +
+      return '<td class="tk-score" title="危険度の高い警報（脇見・スマホ使用・居眠り・衝突など）と速度超過で計算（脇見：2秒以上を1回につき減点1）">' +
         '<div class="cnt ' + scoreCls(s.day) + '">' + s.day + '<small>点</small>' + (drop ? '<span class="tk-arrow">▼</span>' : '') + '</div>' +
         '<div class="rate">' + CONFIG.baselineDays + '日 ' + (s.base == null ? '–' : s.base + '点') + '</div></td>';
     }
@@ -2054,7 +2054,7 @@
       if (m.withNotes) h += mrNotesHtml(m);
 
       h += '<footer class="mr-foot"><p>※急ブレーキ・急加速・速度超過は、点呼支援レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
-        (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見：2秒以下は数えず、1回につき減点1・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
+        (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見：2秒以上を1回につき減点1・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
         (monthly.fleet.hasRuns ? '<p>※輸送回数：拠点（車両を夜に止めている場所。走行記録から自動で判定）を出て' + CONFIG.runs.minAwayKm + 'km以上走り、拠点に戻った回数です。その日のうちに拠点に戻らなかった配送も1回と数えます。</p>' : '') +
         '<p>※休憩不足：1日の中で連続運転が4時間を超え、合計30分以上（1回10分以上）の休憩がなかった日の数です。</p>' +
         '<p>※数値は確認の補助です。走行条件（道路・天候・積載など）も踏まえて管理者が判断してください。</p></footer></article>';

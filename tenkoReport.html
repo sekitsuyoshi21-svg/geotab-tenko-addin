@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>点呼支援レポート</title>
-  <link rel="stylesheet" href="tenkoReport.css?v=20261201f">
+  <link rel="stylesheet" href="tenkoReport.css?v=20261201h">
 </head>
 <body>
 <div id="tenko">
@@ -78,9 +78,7 @@
               <button type="button" data-label="device">車両番号</button><button type="button" data-label="driver">ドライバー名</button>
             </span>
           </th>
-          <th id="th-cat0"></th>
-          <th id="th-cat1"></th>
-          <th id="th-cat2"></th>
+          <!-- 急ブレーキ・急加速などの項目の列は、tenkoReport.js の CONFIG.categories から自動で作る -->
           <th id="th-drive" title="前日の最長の連続運転時間（4時間を超えたら休憩不足）">連続運転</th>
           <th id="th-back" title="センター（拠点）を出て戻ってきた回数と時刻">センター戻り</th>
           <th id="th-score"title="ヒートマップダッシュボードと同じ安全スコア（危険度の高い警報と速度超過で計算・脇見：2秒以上を1回につき減点1）">安全スコア</th>
@@ -138,6 +136,6 @@
     </div>
   </div>
 </div>
-<script src="tenkoReport.js?v=20261201f"></script>
+<script src="tenkoReport.js?v=20261201h"></script>
 </body>
 </html>

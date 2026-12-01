@@ -83,7 +83,16 @@
     categories: [
       { key: 'brake', label: '急ブレーキ', ruleIds: ['RuleHarshBrakingId'],     hint: /ブレーキ|制動|減速|brak|decel/i },
       { key: 'accel', label: '急加速',     ruleIds: ['RuleJackrabbitStartsId'], hint: /加速|発進|accel|jackrabbit/i },
+      { key: 'corner', label: '急旋回',    ruleIds: ['RuleHarshCorneringId'],   hint: /旋回|ハンドル|カーブ|corner/i },
       { key: 'speed', label: '速度超過',   ruleIds: ['RulePostedSpeedingId'],   hint: /速度|スピード|speed/i },
+      // ここから下のカメラの警報（ruleIds が空）は、名前が「ME…」でなく hint に合うルールを自動で全部使う
+      // （例：「スマホ使用」と「Cell Phone Use」があれば合算）。プルダウンで1つに決めることもできる
+      { key: 'stop',  label: '一時停止無視', ruleIds: [], hint: /一時停止|rolling\s*stop|stop\s*sign/i },
+      { key: 'tailgate', label: '車間距離不足', ruleIds: [], hint: /車間|tailgat|following\s*distance|close\s*follow/i },
+      { key: 'belt',  label: 'シートベルト違反', ruleIds: ['RuleSeatbeltId'], hint: /シートベルト|seat\s*belt/i },
+      { key: 'phone', label: 'スマホ',     ruleIds: [], hint: /スマホ|携帯|通話|phone/i },
+      { key: 'smoke', label: '喫煙',       ruleIds: [], hint: /喫煙|たばこ|タバコ|煙草|smok|cigar/i },
+      { key: 'idle',  label: 'アイドリング', ruleIds: ['RuleIdlingId'],       hint: /アイドリング|idl/i },
       // モービルアイ（group: 'me'）。ruleIds を空にしておくと、名前が「ME…」で hint に合うルールを自動で全部使う
       // （例：ME車線逸脱警報-右 と ME車線逸脱警報-左 を合算）
       { key: 'fcw', label: 'ME追突警報',   short: '追突',     group: 'me', ruleIds: [], hint: /追突|前方衝突|forward\s*collision|fcw/i },
@@ -105,6 +114,34 @@
       speed: {
         up:   '速度超過が普段より増えています。時間に余裕を持ち、制限速度を守りましょう。',
         down: '速度管理が改善しています。今週も継続しましょう。'
+      },
+      corner: {
+        up:   '急旋回が普段より増えています。カーブや交差点の手前で十分に減速しましょう。',
+        down: '急旋回が普段より減っています。この調子で続けましょう。'
+      },
+      stop: {
+        up:   '一時停止無視が普段より増えています。停止線で完全に止まり、左右の安全を確認しましょう。',
+        down: '一時停止の守り方が改善しています。引き続き確実に止まりましょう。'
+      },
+      tailgate: {
+        up:   '車間距離不足が普段より増えています。前の車との車間を十分にとりましょう。',
+        down: '車間の取り方が改善しています。今週も継続しましょう。'
+      },
+      belt: {
+        up:   'シートベルト違反が普段より増えています。発進前に必ずシートベルトを着用しましょう。',
+        down: 'シートベルト違反が普段より減っています。引き続き必ず着用しましょう。'
+      },
+      phone: {
+        up:   '運転中のスマホ使用が普段より増えています。運転中はスマホを操作・通話しないよう徹底しましょう。',
+        down: 'スマホの警報が普段より減っています。引き続き運転中は使わないようにしましょう。'
+      },
+      smoke: {
+        up:   '運転中の喫煙が普段より増えています。喫煙は休憩中に、停車してからにしましょう。',
+        down: '喫煙の警報が普段より減っています。この調子で続けましょう。'
+      },
+      idle: {
+        up:   'アイドリングが普段より増えています。停車中はエンジンを止め、燃料の無駄を減らしましょう。',
+        down: 'アイドリングが普段より減っています。この調子で続けましょう。'
       },
       fcw: {
         up:   '追突警報が普段より増えています。前の車との距離を保ち、早めのブレーキを心がけましょう。',
@@ -1055,6 +1092,7 @@
     }
 
     function cellHtml(c) {
+      if (unsetKeys()[c.key]) return '<td class="tk-cell na" title="' + esc(c.label) + 'のルールが見つかりません（上の「判定に使うルール」で選べます）"><div class="cnt">—</div></td>';
       var arrow = c.trend === 'up' ? '<span class="tk-arrow">▲</span>' : c.trend === 'down' ? '<span class="tk-arrow">▼</span>' : '';
       return '<td class="tk-cell ' + c.trend + '">' +
         '<div class="cnt">' + c.day + '<small>回</small>' + arrow + '</div>' +
@@ -1205,15 +1243,47 @@
     var showMe = store.get(SHOWME_STORE_KEY) !== false;
     function syncMeHeader() { $('th-me').hidden = !showMe; }
 
+    // 表示する項目（急ブレーキ・急加速など。モービルアイ以外）。外した項目は一覧・判定・グラフ・月次レポートに使わない。
+    // このブラウザに、外した項目のキーを保存（初期値はすべて表示）
+    var HIDECATS_STORE_KEY = 'tenkoReport:hiddenCats';
+    var hiddenCats = {};
+    (store.get(HIDECATS_STORE_KEY) || []).forEach(function (k) { hiddenCats[k] = 1; });
+    function mainCatCfgs() { return CONFIG.categories.filter(function (c) { return c.group !== 'me'; }); }
+    // 項目の列の見出し。keys（表示する項目のキー）の順ではなく CONFIG.categories の順に、「連続運転」の前に並べる
+    function syncCatHeaders(keys) {
+      var want = {};
+      (keys || mainCatCfgs().filter(function (c) { return !hiddenCats[c.key]; }).map(function (c) { return c.key; }))
+        .forEach(function (k) { want[k] = 1; });
+      Array.prototype.forEach.call(document.querySelectorAll('#tenko th[id^="th-cat"]'), function (th) { th.remove(); });
+      mainCatCfgs().filter(function (c) { return want[c.key]; }).forEach(function (c, i) {
+        var th = document.createElement('th');
+        th.id = 'th-cat' + i; th.textContent = c.label;
+        $('th-drive').parentNode.insertBefore(th, $('th-drive'));
+      });
+    }
+    // チェックを続けて変えても、少し待ってから1回だけ読み込み直す（読み込み中なら終わってから）
+    var reloadTimer = null;
+    function reloadSoon() {
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(function again() {
+        if (loading) { reloadTimer = setTimeout(again, 300); return; }
+        load();
+      }, 600);
+    }
+
     // 集計に使う項目とルール。ルールが未指定（モービルアイなど）の項目は、
     // 名前が「ME…」で項目のキーワードに合うルールを自動で全部使う（例：車線逸脱の右・左を合算）
     function categoriesFor(groupId) {
-      return activeCategories(groupId).filter(function (c) { return showMe || c.group !== 'me'; }).map(function (c) {
+      return activeCategories(groupId).filter(function (c) {
+        return c.group === 'me' ? showMe : !hiddenCats[c.key];
+      }).map(function (c) {
         var cfg = CONFIG.categories.filter(function (x) { return x.key === c.key; })[0];
         if (!c.overridden && !c.ruleIds.length && rulesCache && cfg.hint) {
+          // モービルアイの項目は「ME…」のルールから、それ以外（カメラの警報）は「ME…」以外のルールから探す
+          var isMe = cfg.group === 'me';
           c.ruleIds = rulesCache.filter(function (r) {
             var n = r.name || '';
-            return CONFIG.meRule.test(n) && cfg.hint.test(n) && ruleFitsGroup(r);
+            return CONFIG.meRule.test(n) === isMe && cfg.hint.test(n) && ruleFitsGroup(r);
           }).map(function (r) { return r.id; });
           c.auto = true;
         }
@@ -1250,6 +1320,8 @@
       $('k-warn').textContent = counts.warn;
       $('k-better').textContent = counts.better;
       $('k-checked').textContent = counts.checked + ' / ' + rows.length;
+      // 見出しを、いま読み込んであるデータの項目に合わせる
+      syncCatHeaders((current.diag || []).filter(function (d) { return d.group !== 'me'; }).map(function (d) { return d.key; }));
 
       var shown = rows.filter(function (r) {
         if (filter === 'changed') return r.status === 'warn' || r.status === 'better';
@@ -1281,7 +1353,7 @@
           '</tr>';
       }).join('');
 
-      $('tk-body').innerHTML = html || '<tr><td colspan="13" class="tk-none">表示する対象がありません。</td></tr>';
+      $('tk-body').innerHTML = html || '<tr><td colspan="' + document.querySelectorAll('#tenko .tk-table thead th').length + '" class="tk-none">表示する対象がありません。</td></tr>';
       Array.prototype.forEach.call(document.querySelectorAll('#tenko .tk-comment'), autoGrow);
     }
 
@@ -1594,7 +1666,9 @@
         var list = allRules.filter(function (r) {
           if (d.overridden && r.id === id) return true;   // 選択中のルールは常に残す
           // 各プルダウンには、その項目のキーワードに合うルールだけを出す
-          return ruleFitsGroup(r) && (catCfg.hint || RULE_HINT).test(r.name || '');
+          // モービルアイの項目には「ME…」のルールだけ、それ以外の項目には「ME…」以外のルールだけを出す（二重に数えないように）
+          return ruleFitsGroup(r) && (catCfg.hint || RULE_HINT).test(r.name || '') &&
+            CONFIG.meRule.test(r.name || '') === (catCfg.group === 'me');
         });
         // 先頭の選択肢：標準ルール（急ブレーキ等）／自動で選んだルール（モービルアイ）
         var first = def.length
@@ -1625,7 +1699,16 @@
       var hasMe = CONFIG.categories.some(function (c) { return c.group === 'me'; });
 
       box.hidden = false;
-      $('tk-diag-body').innerHTML =
+      // 表示する項目のチェックボックス（外した項目は一覧・判定・グラフ・月次レポートに使わない）
+      var pickHtml = '<div class="tk-rulebar-row tk-catpick"><div class="tk-rulebar-sub">表示する項目' +
+        '<small>（外した項目は一覧・判定・グラフ・月次レポートに使いません）</small></div>' +
+        mainCatCfgs().map(function (c) {
+          return '<label class="tk-checkopt"><span><input type="checkbox" class="tk-catpick-cb" value="' + esc(c.key) + '"' +
+            (hiddenCats[c.key] ? '' : ' checked') + '> ' + esc(c.label) + '</span></label>';
+        }).join('') +
+        '<span class="tk-catpick-btns"><button type="button" class="tk-btn tk-btn-sm" data-catpick="all">すべて選択</button>' +
+        '<button type="button" class="tk-btn tk-btn-sm" data-catpick="none">すべて外す</button></span></div>';
+      $('tk-diag-body').innerHTML = pickHtml +
         '<div class="tk-rulebar-row">' + mainHtml +
         noteHtml + '</div>' +
         // モービルアイの段。表示しない時も段は残し、右端のチェックで戻せるようにする
@@ -1689,7 +1772,11 @@
     function exportCsv() {
       if (!current) return;
       var head = ['対象', '車両（前日）', 'ドライバー（前日）', '前日走行km', CONFIG.baselineDays + '日計km'];
-      CONFIG.categories.forEach(function (c) {
+      // 「表示する項目」で外した項目は CSV にも出さない（モービルアイは今までどおり列を残す）
+      var inData = {};
+      (current.diag || []).forEach(function (d) { inData[d.key] = 1; });
+      var csvCats = CONFIG.categories.filter(function (c) { return c.group === 'me' || inData[c.key]; });
+      csvCats.forEach(function (c) {
         head.push(c.label + '(前日回数)', c.label + '(前日/100km)', c.label + '(平均/100km)');
       });
       head.push('最長の連続運転(分)', '連続運転の判定');
@@ -1701,7 +1788,7 @@
         var n = noteOf(r);
         var line = [labelOf(r).main, namesOf(r, 'device').join('、'), namesOf(r, 'driver').join('、'), Math.round(r.dayKm), Math.round(r.baseKm)];
         // 項目の列の並びをヘッダーと合わせる（表示しない項目は空欄）
-        CONFIG.categories.forEach(function (cfg) {
+        csvCats.forEach(function (cfg) {
           var c = r.cats.filter(function (x) { return x.key === cfg.key; })[0];
           if (c) line.push(c.day, fmt1(c.dayRate), fmt1(c.baseRate)); else line.push('', '', '');
         });
@@ -1730,7 +1817,8 @@
     // ===== 月次レポート（画面とPDF） ======================================
     var monthly = null, mrLoading = false;
     var MR_NOTES_KEY = 'tenkoReport:mrNotes';
-    var CAT_COLOR = { brake: '#2a78d6', accel: '#e0962b', speed: '#7a5cc7', me: '#8aa0b8' };
+    var CAT_COLOR = { brake: '#2a78d6', accel: '#e0962b', corner: '#1aa39a', speed: '#7a5cc7', stop: '#d64545',
+      tailgate: '#c2410c', belt: '#4d7c0f', phone: '#db2777', smoke: '#78716c', idle: '#0891b2', me: '#8aa0b8' };
     var num = function (v, d) { return v == null ? '–' : Number(v).toLocaleString('ja-JP', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); };
     var ymdJ = function (d) { return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate(); };
 
@@ -2053,7 +2141,7 @@
 
       if (m.withNotes) h += mrNotesHtml(m);
 
-      h += '<footer class="mr-foot"><p>※急ブレーキ・急加速・速度超過は、点呼支援レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
+      h += '<footer class="mr-foot"><p>※' + esc(CONFIG.categories.filter(function (c) { return c.group !== 'me'; }).map(function (c) { return c.label; }).join('・')) + 'は、点呼支援レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
         (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見：2秒以上を1回につき減点1・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
         (monthly.fleet.hasRuns ? '<p>※輸送回数：拠点（車両を夜に止めている場所。走行記録から自動で判定）を出て' + CONFIG.runs.minAwayKm + 'km以上走り、拠点に戻った回数です。その日のうちに拠点に戻らなかった配送も1回と数えます。</p>' : '') +
         '<p>※休憩不足：1日の中で連続運転が4時間を超え、合計30分以上（1回10分以上）の休憩がなかった日の数です。</p>' +
@@ -2087,7 +2175,7 @@
       });
       $('tk-mr-to').max = ymd(addDays(new Date(), -1));
       $('tk-mr-from').max = ymd(addDays(new Date(), -1));
-      CONFIG.categories.forEach(function (c, i) { var th = $('th-cat' + i); if (th) th.textContent = c.label; });
+      syncCatHeaders();   // 項目の列の見出し（表示する項目だけ）
       var T = CONFIG.thresholds;
       $('tk-rule').textContent = '※判定条件：走行100kmあたりの発生回数を本人の過去' + CONFIG.baselineDays + '日間と比較。' +
         '「注意」＝前日' + T.minCount + '回以上かつ平均の' + T.upRatio + '倍以上、' +
@@ -2125,6 +2213,16 @@
       $('tk-csv').addEventListener('click', exportCsv);
 
       $('tk-diag-body').addEventListener('click', function (ev) {
+        // 表示する項目：「すべて選択」「すべて外す」
+        var pick = ev.target.dataset && ev.target.dataset.catpick;
+        if (pick) {
+          hiddenCats = {};
+          if (pick === 'none') mainCatCfgs().forEach(function (c) { hiddenCats[c.key] = 1; });
+          store.set(HIDECATS_STORE_KEY, Object.keys(hiddenCats));
+          Array.prototype.forEach.call(document.querySelectorAll('#tenko .tk-catpick-cb'), function (cb) { cb.checked = pick === 'all'; });
+          reloadSoon();
+          return;
+        }
         var unitTo = ev.target.dataset && ev.target.dataset.unit;
         if (!unitTo) return;
         $('tk-unit').value = unitTo;
@@ -2136,6 +2234,12 @@
           store.set(SHOWME_STORE_KEY, showMe);
           syncMeHeader();
           load();
+          return;
+        }
+        if (ev.target.classList.contains('tk-catpick-cb')) {
+          if (ev.target.checked) delete hiddenCats[ev.target.value]; else hiddenCats[ev.target.value] = 1;
+          store.set(HIDECATS_STORE_KEY, Object.keys(hiddenCats));
+          reloadSoon();
           return;
         }
         if (!ev.target.classList.contains('tk-rule')) return;
@@ -2245,8 +2349,14 @@
       { last: '中村', first: '大輔', plate: '品川 100 あ 12-08', base: { brake: 1.8, accel: 0.6, speed: 0.4 }, day: { brake: 0, accel: 0.6 } }
     ];
     var ruleOf = { brake: 'RuleHarshBrakingId', accel: 'RuleJackrabbitStartsId', speed: 'RulePostedSpeedingId',
+      corner: 'RuleHarshCorneringId', stop: 'demo-cam-stop', tailgate: 'demo-cam-tailgate', belt: 'RuleSeatbeltId',
+      smoke: 'demo-cam-smoke', idle: 'RuleIdlingId',
       fcw: 'demo-me-fcw', hmw: 'demo-me-hmw', ldw: 'demo-me-ldw-r', pcw: 'demo-me-pcw' };
-    var ME_BASE = { fcw: 0.1, hmw: 0.4, ldw: 0.3, pcw: 0.05 };   // モービルアイの平常時の発生率（デモ）
+    // 平常時の発生率（デモ）：モービルアイと、追加した項目（スマホは下の CAM で作る）
+    var ME_BASE = { fcw: 0.1, hmw: 0.4, ldw: 0.3, pcw: 0.05,
+      corner: 0.4, stop: 0.2, tailgate: 0.3, belt: 0.1, smoke: 0.1, idle: 1.0 };
+    // 前日だけ変える値（デモ）：山田は急旋回、田中は一時停止無視、中村はアイドリングが多い
+    people[0].day.corner = 2.5; people[4].day.stop = 2.0; people[7].day.idle = 4.0;
     // カメラの重大な警報（安全スコア用・デモ）：脇見とスマホ使用。高橋は前日に脇見が多い
     var CAM = { distract: { rule: 'demo-cam-distract', base: 0.6 }, phone: { rule: 'demo-cam-phone', base: 0.15 } };
     var CAM_DAY = { 3: { distract: 4.0, phone: 1.0 }, 0: { distract: 1.5 } };
@@ -2386,7 +2496,10 @@
             { id: 'demo-me-hmw', name: 'ME車間警報' }, { id: 'demo-me-pcw', name: 'ME歩行者警報' },
             { id: 'demo-me-ldw-r', name: 'ME車線逸脱警報-右' }, { id: 'demo-me-ldw-l', name: 'ME車線逸脱警報-左' },
             { id: 'demo-me-tamper', name: 'MEタンパーアラート' },
-            { id: 'demo-cam-distract', name: 'Distracted Driving' }, { id: 'demo-cam-phone', name: 'Cell Phone Use' }
+            { id: 'demo-cam-distract', name: 'Distracted Driving' }, { id: 'demo-cam-phone', name: 'Cell Phone Use' },
+            { id: 'RuleHarshCorneringId', name: '急ハンドル' }, { id: 'RuleSeatbeltId', name: 'シートベルト' },
+            { id: 'demo-cam-stop', name: 'Rolling Stop' }, { id: 'demo-cam-tailgate', name: 'Tailgating' },
+            { id: 'demo-cam-smoke', name: 'Smoking' }
           ];
           return [];
         });

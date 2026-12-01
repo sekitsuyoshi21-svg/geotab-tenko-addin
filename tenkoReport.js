@@ -15,7 +15,7 @@
     // 画面名は、ヒートマップダッシュボードを開いたときのアドレスの「#」の後ろ（「,」より前）
     heatmap: { page: 'addin-camera_safety_dashboard-cameraSafety', handoffKey: 'j21:handoff:heatmap' },
     // 安全スコア：ヒートマップダッシュボードと同じ計算。
-    //  危険度の高い警報（重大）と速度超過を重み付きで数え（脇見は1日10回まで）、100kmあたりの点数 r から 100 × e^(−r/20)。走行が50km未満なら50kmとして計算。
+    //  危険度の高い警報（重大）と速度超過を重み付きで数え（脇見は2秒以下を除き1回につき1）、100kmあたりの点数 r から 100 × e^(−r/20)。走行が50km未満なら50kmとして計算。
     //  警報の種類はルール名で判定（ヒートマップダッシュボードの一覧と同じ並び・同じ言葉。上から順に当てはめる）。
     //  モービルアイ（ME）の警報と、急ブレーキ・速度超過などの標準ルールはスコアに入れない
     score: {
@@ -31,8 +31,8 @@
         { sev: 'crit', w: 8, label: '衝突検知', re: /collision|crash|accident|衝突|事故|衝撃/i },
         { sev: 'crit', w: 5, label: 'スマホ使用', re: /phone|cell|携帯|スマホ|通話/i },
         { sev: 'crit', w: 4, label: '視線下向き', re: /look(ing)?\s*down|head\s*down|gaze\s*down|eyes?\s*down|視線.*下|下向き/i },
-        // 脇見：重み2で、1日（対象ごと）10回までだけ数える（カメラの反応が多い日に0点近くまで下がりすぎないように）
-        { sev: 'crit', w: 2, cap: 10, label: '脇見', re: /distract|inattent|脇見|わき見|よそ見/i },
+        // 脇見：2秒以下は数えず（安全確認の短い視線を除く）、それより長いものを1回につき減点1（回数の上限なし）
+        { sev: 'crit', w: 1, minSec: 2, label: '脇見', re: /distract|inattent|脇見|わき見|よそ見/i },
         { sev: 'warn', w: 2, re: /yawn|あくび/i },
         { sev: 'crit', w: 5, label: '居眠り・疲労', re: /fatigue|drows|居眠り|眠気|疲労/i },
         // ここから下は「注意」。速度超過（score: true）だけスコアに入れる。ほかは並び順をそろえるためだけに置いている
@@ -224,8 +224,25 @@
       if (r.id === S.speedRuleId) return { id: r.id, w: speed.w, label: speed.label };
       if (S.knownRules[r.id] || CONFIG.meRule.test(r.name || '')) return null;
       var t = S.types.filter(function (x) { return x.re.test(r.name || ''); })[0];
-      return t && (t.sev === 'crit' || t.score) ? { id: r.id, w: t.w, label: t.label, cap: t.cap || 0 } : null;
+      return t && (t.sev === 'crit' || t.score) ? { id: r.id, w: t.w, label: t.label, cap: t.cap || 0, minSec: t.minSec || 0 } : null;
     }).filter(Boolean);
+  }
+  // 警報が続いた秒数（activeFrom〜activeTo、なければ duration "hh:mm:ss.fff"）。分からない・0秒のときは null
+  function evSec(ev) {
+    var s = (ev.activeTo ? +new Date(ev.activeTo) : NaN) - +new Date(ev.activeFrom);
+    s = s / 1000;
+    if (!(isFinite(s) && s > 0 && s < 86400) && typeof ev.duration === 'string') {
+      var m = /^(?:(\d+)\.)?(\d+):(\d+):(\d+(?:\.\d+)?)$/.exec(ev.duration);
+      if (m) s = (+(m[1] || 0)) * 86400 + (+m[2]) * 3600 + (+m[3]) * 60 + parseFloat(m[4]);
+    }
+    return isFinite(s) && s > 0 && s < 86400 ? s : null;
+  }
+  // minSec のある種類（脇見）は、続いた時間が minSec 秒以下なら数えない（ミラー・左右の安全確認などの短い視線を除くため）。
+  // 続いた時間が分からない警報は数える
+  function tooShort(r, ev) {
+    if (!r.minSec) return false;
+    var s = evSec(ev);
+    return s != null && s <= r.minSec;
   }
   // 1日あたりの上限（脇見の10回など）を数える。take(key, cap) が false なら上限を超えた分（点数に入れない）
   function makeCapper() {
@@ -423,7 +440,7 @@
         var drvId = idOf(ev.driver);
         if (unit === 'driver' && (!drvId || UNKNOWN_DRIVER[drvId])) drvId = driverFromTrip(devId, ev.activeFrom);
         // abs：前の期間の初日から数えた日（脇見の1日あたりの上限を、前の期間も含めて日ごとに数えるため）
-        fn(s, keyOf(devId, drvId), dayIdx(ev.activeFrom), devId, Math.floor((new Date(ev.activeFrom).getTime() - tPrev) / 86400000));
+        fn(s, keyOf(devId, drvId), dayIdx(ev.activeFrom), devId, Math.floor((new Date(ev.activeFrom).getTime() - tPrev) / 86400000), ev);
       });
     };
     var takeFleet = makeCapper(), takeEnt = makeCapper();
@@ -437,7 +454,8 @@
       });
     });
     raw.scoreRules.forEach(function (r) {
-      eachEvent(r.id, function (s, key, di, devId, abs) {
+      eachEvent(r.id, function (s, key, di, devId, abs, ev) {
+        if (tooShort(r, ev)) return;   // 2秒以下の脇見は数えない
         // 全体：車両ごと・1日ごとに上限を数える
         if (takeFleet(devId + '|' + abs + '|' + r.label, r.cap)) {
           fleet.pts[s] += r.w;
@@ -813,6 +831,7 @@
       (raw.scoreEvents[r.id] || []).forEach(function (ev) {
         var s = slot(ev.activeFrom);
         if (!s) return;
+        if (tooShort(r, ev)) return;   // 2秒以下の脇見は数えない
         var devId = idOf(ev.device), drvId = idOf(ev.driver);
         if (!inScope(devId)) return;
         if (!drvId || UNKNOWN_DRIVER[drvId]) drvId = driverFromTrip(devId, ev.activeFrom);
@@ -1096,7 +1115,7 @@
       var s = r.score;
       if (!s) return '<td class="tk-score na" title="スコアに使う警報（脇見・スマホ使用・居眠り・衝突・速度超過など）のルールが見つからないため計算できません">—</td>';
       var drop = s.base != null && s.day <= s.base - 10;   // 普段より10点以上低い
-      return '<td class="tk-score" title="危険度の高い警報（脇見・スマホ使用・居眠り・衝突など）と速度超過で計算（脇見は1日10回まで）。100点満点">' +
+      return '<td class="tk-score" title="危険度の高い警報（脇見・スマホ使用・居眠り・衝突など）と速度超過で計算（脇見：2秒以下は数えず、1回につき減点1）。100点満点">' +
         '<div class="cnt ' + scoreCls(s.day) + '">' + s.day + '<small>点</small>' + (drop ? '<span class="tk-arrow">▼</span>' : '') + '</div>' +
         '<div class="rate">' + CONFIG.baselineDays + '日 ' + (s.base == null ? '–' : s.base + '点') + '</div></td>';
     }
@@ -2035,7 +2054,7 @@
       if (m.withNotes) h += mrNotesHtml(m);
 
       h += '<footer class="mr-foot"><p>※急ブレーキ・急加速・速度超過は、点呼支援レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
-        (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見は1日10回まで・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
+        (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見：2秒以下は数えず、1回につき減点1・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
         (monthly.fleet.hasRuns ? '<p>※輸送回数：拠点（車両を夜に止めている場所。走行記録から自動で判定）を出て' + CONFIG.runs.minAwayKm + 'km以上走り、拠点に戻った回数です。その日のうちに拠点に戻らなかった配送も1回と数えます。</p>' : '') +
         '<p>※休憩不足：1日の中で連続運転が4時間を超え、合計30分以上（1回10分以上）の休憩がなかった日の数です。</p>' +
         '<p>※数値は確認の補助です。走行条件（道路・天候・積載など）も踏まえて管理者が判断してください。</p></footer></article>';
@@ -2275,7 +2294,9 @@
             for (var j = 0; j < n; j++) {
               var at2 = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8 + Math.floor(rng() * 9), Math.floor(rng() * 60));
               var rid2 = CAM[k].rule;
-              (out.ex[rid2] = out.ex[rid2] || []).push({ rule: { id: rid2 }, device: dev, driver: drv, activeFrom: at2.toISOString() });
+              // 続いた時間（デモ）：1〜7秒
+              (out.ex[rid2] = out.ex[rid2] || []).push({ rule: { id: rid2 }, device: dev, driver: drv, activeFrom: at2.toISOString(),
+                activeTo: new Date(at2.getTime() + 1000 + Math.floor(rng() * 6000)).toISOString() });
             }
           });
         });

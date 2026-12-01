@@ -2054,8 +2054,15 @@
 
     // 点呼の確認記録（このブラウザに保存した「確認」と編集したコメント）
     function mrNotesHtml(m) {
-      var rowsHtml = '', total = 0, checked = 0, comments = [];
+      // 縦に長くならないよう、運行日の「1〜10日」「11〜20日」「21日〜月末」ごとに表を分けて横に並べる
+      var rowsHtml = '', total = 0, checked = 0, comments = [], chunks = [], chunkKey = null;
+      var flush = function () { if (chunkKey != null) chunks.push({ title: chunkKey.title, rows: rowsHtml }); rowsHtml = ''; };
       for (var i = 0; i < m.nDays; i++) {
+        var dd = addDays(m.from, i), part = Math.min(2, Math.floor((dd.getDate() - 1) / 10)), ck = dd.getFullYear() + '-' + dd.getMonth() + '-' + part;
+        if (!chunkKey || chunkKey.id !== ck) {
+          flush();
+          chunkKey = { id: ck, title: (dd.getMonth() + 1) + '/' + (part * 10 + 1) + '〜' + (part < 2 ? (part + 1) * 10 : '末') };
+        }
         var day = addDays(m.from, i), key = ymd(day), ran = 0, ok = 0;
         m.rows.forEach(function (r) {
           if (!(r.kmByDay[i] > 0)) return;
@@ -2067,11 +2074,17 @@
         total += ran; checked += ok;
         if (ran) rowsHtml += '<tr><td>' + md(day) + '（' + WEEK[day.getDay()] + '）</td><td>' + ran + '</td><td>' + ok + '</td><td>' + (ran ? Math.round(ok / ran * 100) + '%' : '–') + '</td></tr>';
       }
+      flush();
+      var tablesHtml = '<div class="mr-notes-cols">' + chunks.map(function (c) {
+        return '<div class="mr-notes-col"><div class="mr-notes-title">' + esc(c.title) + '</div>' +
+          '<table class="mr-table mr-notes-tbl"><thead><tr><th>運行日</th><th>点呼対象</th><th>確認済</th><th>確認率</th></tr></thead><tbody>' +
+          (c.rows || '<tr><td colspan="4" class="mr-none">運行なし</td></tr>') + '</tbody></table></div>';
+      }).join('') + '</div>';
       // 点呼は運行日の翌朝に行うため、「運行日」の記録として数える
       var html = '<section class="mr-sec"><h2>点呼の確認記録</h2>' +
         '<p class="mr-note">運行日ごとに、点呼支援レポートで「確認」にチェックした数です。<b>このパソコンのブラウザに保存した記録だけ</b>が対象です（別のパソコンで確認した分は入りません）。</p>' +
         '<p class="mr-kv">確認済　<b>' + checked + '</b> ／ ' + total + '件（' + (total ? Math.round(checked / total * 100) : 0) + '%）</p>' +
-        '<table class="mr-table mr-narrow"><thead><tr><th>運行日</th><th>点呼対象</th><th>確認済</th><th>確認率</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>';
+        tablesHtml;
       if (comments.length) {
         html += '<h3>編集した点呼コメント</h3><table class="mr-table"><thead><tr><th>運行日</th><th>' + (m.unit === 'driver' ? 'ドライバー' : '車両') + '</th><th>コメント</th></tr></thead><tbody>' +
           comments.map(function (c) { return '<tr><td>' + md(c.day) + '</td><td>' + esc(c.name) + '</td><td class="mr-wrap">' + esc(c.text) + '</td></tr>'; }).join('') + '</tbody></table>';

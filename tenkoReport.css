@@ -274,6 +274,12 @@
 #tenko .s-mid { color: #b45309; }
 #tenko .s-bad { color: var(--tk-red); }
 #tenko .mr-chart { width: 100%; height: auto; display: block; }
+/* 点呼の確認記録：1〜10日・11〜20日・21日〜末日の表を横に並べる */
+#tenko .mr-notes-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; }
+#tenko .mr-notes-col { flex: 1 1 260px; max-width: 340px; }
+#tenko .mr-notes-title { font-size: 12px; font-weight: 700; color: var(--tk-navy); margin-bottom: 2px; }
+#tenko .mr-table.mr-notes-tbl { width: 100%; min-width: 0; }
+@media print { #tenko .mr-notes-cols { flex-wrap: nowrap; } #tenko .mr-notes-col { break-inside: avoid; } }
 /* 月次レポートの警報件数のグラフ：マウスを乗せた時の吹き出し */
 #tenko .mr-chart .mr-seg:hover { stroke: #1c2533; stroke-width: 1.5; }
 #tenko .mr-tip { position: fixed; z-index: 2000; pointer-events: none; background: #fff; color: #1c2533; border: 1px solid #c5cfdc; border-radius: 8px;

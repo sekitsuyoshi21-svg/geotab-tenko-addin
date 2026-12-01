@@ -1078,7 +1078,7 @@
       });
     }
 
-    // センター帰着の列：前日にセンター（拠点）に戻った回数と時刻、7日間の平均
+    // センター戻りの列：前日にセンター（拠点）に戻った回数と時刻、7日間の平均
     function backCellHtml(r) {
       var x = r.runs;
       if (!x) return '<td class="tk-back na" title="センター（夜に止めている場所）が分からないため数えられません">—</td>';
@@ -1088,7 +1088,7 @@
         '<div class="cnt">' + x.back + '<small>回</small></div>' +
         (x.backAt.length ? '<div class="tk-back-at">' + x.backAt.map(hm).join('・') + '</div>' : '') +
         '<div class="rate">' + CONFIG.baselineDays + '日平均 ' + (x.backBase == null ? '–' : x.backBase.toFixed(1)) + '回</div>' +
-        (x.open ? '<div class="tk-back-open">戻らず終了あり</div>' : '') + '</td>';
+        (x.open ? '<div class="tk-back-open" title="その日の最後の配送のあと、センターに戻らずに運行を終えています（この便も輸送回数には1回と数えています）">最後はセンター外で終了</div>' : '') + '</td>';
     }
 
     // 安全スコアの列（前日と7日間。ヒートマップダッシュボードと同じ計算）
@@ -1342,7 +1342,7 @@
           weekChart(row.kmByDay, days, ' km', false));
       // 輸送回数（センターを出て配送し、戻った回数。戻らずに終わった便も1回）
       if (row.runs) {
-        html += panel('輸送回数（回）', '前日 ' + row.runs.day + '回（センター帰着 ' + row.runs.back + '回）・' + CONFIG.baselineDays + '日平均 ' +
+        html += panel('輸送回数（回）', '前日 ' + row.runs.day + '回（センター戻り ' + row.runs.back + '回）・' + CONFIG.baselineDays + '日平均 ' +
           (row.runs.base == null ? '–' : row.runs.base.toFixed(1)) + '回（運行した日の平均）', weekChart(row.runs.byDay, days, '回', true));
       }
       if (row.score) {
@@ -1641,12 +1641,11 @@
         raw.center = both[1];
         raw.centerOf = centerOfFor(raw.devices, raw.center);
         current = aggregate(raw, $('tk-unit').value);
-        // 「センター帰着」の見出しの説明（マウスを乗せると出る）に、決めたセンターの住所を入れる
+        // 「センター戻り」の見出しの説明（マウスを乗せると出る）に、決めたセンターの住所を入れる
         var CC = CONFIG.runs.center;
         $('th-back').title = current.center
-          ? '前日にセンター「' + CC.address + '」（' + CC.name + '）を出て、配送して、戻ってきた回数と時刻' +
-            '（' + CC.groupName + 'の車両。それ以外の車両は、夜に止めている場所）'
-          : '前日にセンター（拠点）を出て、配送して、戻ってきた回数と時刻';
+          ? 'センター「' + CC.address + '」を出て戻ってきた回数と時刻'
+          : 'センター（拠点）を出て戻ってきた回数と時刻';
         current.unit = $('tk-unit').value;
         $('tk-period').textContent = periodText(raw, current.unknownKm);
         showMsg(current.rows.length ? '' : '前日に運行した対象がありません。日付・グループ・集計単位を確認してください。');
@@ -1676,7 +1675,7 @@
       });
       head.push('最長の連続運転(分)', '連続運転の判定');
       head.push('安全スコア(前日)', '安全スコア(' + CONFIG.baselineDays + '日)', '燃費km/L(前日)', '燃費km/L(' + CONFIG.baselineDays + '日平均)');
-      head.push('センター帰着(前日回数)', 'センター帰着の時刻', 'センター帰着(' + CONFIG.baselineDays + '日平均)', '輸送回数(前日)', '輸送回数(' + CONFIG.baselineDays + '日平均)');
+      head.push('センター戻り(前日回数)', 'センター戻りの時刻', 'センター戻り(' + CONFIG.baselineDays + '日平均)', '輸送回数(前日)', '輸送回数(' + CONFIG.baselineDays + '日平均)');
       head.push('判定', '確認した変化', '点呼コメント', '確認済');
       var lines = [head];
       filteredRows().forEach(function (r) {

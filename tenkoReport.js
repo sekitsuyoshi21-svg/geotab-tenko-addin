@@ -1641,6 +1641,12 @@
         raw.center = both[1];
         raw.centerOf = centerOfFor(raw.devices, raw.center);
         current = aggregate(raw, $('tk-unit').value);
+        // 「センター帰着」の見出しの説明（マウスを乗せると出る）に、決めたセンターの住所を入れる
+        var CC = CONFIG.runs.center;
+        $('th-back').title = current.center
+          ? '前日にセンター「' + CC.address + '」（' + CC.name + '）を出て、配送して、戻ってきた回数と時刻' +
+            '（' + CC.groupName + 'の車両。それ以外の車両は、夜に止めている場所）'
+          : '前日にセンター（拠点）を出て、配送して、戻ってきた回数と時刻';
         current.unit = $('tk-unit').value;
         $('tk-period').textContent = periodText(raw, current.unknownKm);
         showMsg(current.rows.length ? '' : '前日に運行した対象がありません。日付・グループ・集計単位を確認してください。');

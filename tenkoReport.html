@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>点呼支援レポート</title>
-  <link rel="stylesheet" href="tenkoReport.css?v=20261201l">
+  <link rel="stylesheet" href="tenkoReport.css?v=20261201o">
 </head>
 <body>
 <div id="tenko">
@@ -114,12 +114,12 @@
         <button type="button" class="tk-btn tk-btn-sm" data-mr-preset="this">今月（昨日まで）</button>
       </span>
       <label class="tk-checkopt"><span><input type="checkbox" id="tk-mr-notes"> 点呼の確認記録を含める</span></label>
-      <button type="button" id="tk-mr-make" class="tk-btn tk-primary">作成</button>
-      <label>対象（作成後に選べます）<select id="tk-mr-who" class="tk-wide" disabled><option value="">全体</option></select></label>
+      <button type="button" id="tk-mr-make" class="tk-btn tk-primary">作成・更新</button>
+      <label>対象（選ぶとすぐ切り替わります）<select id="tk-mr-who" class="tk-wide" disabled><option value="">全体</option></select></label>
       <span class="tk-spacer"></span>
       <button type="button" id="tk-mr-pdf" class="tk-btn tk-primary" disabled>PDFで保存（印刷）</button>
     </div>
-    <p class="tk-mr-hint">グループ・集計単位・判定に使うルール・モービルアイの表示は、点呼一覧の設定を使います。期間は最大31日です。
+    <p class="tk-mr-hint">グループ・集計単位・判定に使うルール・モービルアイの表示は、点呼一覧の設定を使います。対象は、点呼一覧で選んだ車両・ドライバーで始まります。期間は最大31日です。
       PDFにするには「PDFで保存（印刷）」を押し、印刷画面の送信先（プリンター）で「PDFに保存」を選んでください。</p>
     <div id="tk-mr-msg" class="tk-msg" hidden></div>
     <div id="tk-mr-out"></div>
@@ -136,6 +136,6 @@
     </div>
   </div>
 </div>
-<script src="tenkoReport.js?v=20261201l"></script>
+<script src="tenkoReport.js?v=20261201o"></script>
 </body>
 </html>

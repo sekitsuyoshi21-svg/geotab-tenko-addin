@@ -1847,12 +1847,18 @@
       $('tk-mr-notes').checked = store.get(MR_NOTES_KEY) === true;
       $('tenko').classList.add('mr-mode');
       window.scrollTo(0, 0);
+      mrWhoFromMain = true;   // 対象は点呼一覧の車両・ドライバーの選択に合わせる
       // 前に作ったレポートの条件が今と違う時は、古いレポートを消して今の条件で作り直す
       if (monthly && monthly.condKey !== mrCondKey()) {
         monthly = null;
         $('tk-mr-out').innerHTML = '';
         $('tk-mr-pdf').disabled = true;
         makeMonthly();
+      } else if (monthly) {
+        // 条件が同じ時は取り直さず、対象だけ点呼一覧の選択に合わせて表示し直す
+        mrMsg('');
+        fillWho(monthly.unit || $('tk-unit').value);
+        renderMonthly();
       }
     }
     function closeMonthly() { $('tenko').classList.remove('mr-mode'); }
@@ -1896,16 +1902,31 @@
     }
 
     // 「対象」のプルダウン：全体＋期間内に運行した車両（ドライバー）。
-    // 前に選んでいた対象、なければ点呼一覧の車両・ドライバーの絞り込みを初期値にする
+    // 点呼一覧から開いた時（mrWhoFromMain）は、点呼一覧の車両・ドライバーの選択を使う（「すべて」なら全体）。
+    // 月次レポートの画面の中で作り直した時は、そこで選んでいた対象を残す
+    var mrWhoFromMain = true;
+    function mainWho(unit) { return unit === 'driver' ? $('tk-fdrv').value : $('tk-fdev').value; }
     function fillWho(unit) {
       var sel = $('tk-mr-who'), keep = sel.value;
       var rows = monthly.rows.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ja'); });
       sel.innerHTML = '<option value="">全体（' + rows.length + (unit === 'driver' ? '人' : '台') + '）</option>' +
         rows.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>'; }).join('');
       var has = function (id) { return id && rows.some(function (r) { return r.id === id; }); };
-      var fromMain = unit === 'driver' ? $('tk-fdrv').value : $('tk-fdev').value;
-      sel.value = has(keep) ? keep : has(fromMain) ? fromMain : '';
+      var fromMain = mrWhoFromMain, want = fromMain ? mainWho(unit) : keep;
+      sel.value = has(want) ? want : '';
       sel.disabled = !rows.length;
+      mrWhoFromMain = false;
+      if (fromMain) mrWhoNote(unit, want && !has(want));   // お知らせは点呼一覧から開いた時だけ
+    }
+    // 点呼一覧で選んだものが月次レポートの対象にできない時のお知らせ
+    function mrWhoNote(unit, notFound) {
+      var msg = '';
+      if (unit !== 'driver' && !$('tk-fdev').value && $('tk-fdrv').value) {
+        msg = '点呼一覧でドライバーを選んでいますが、集計単位が「車両」のため全体を表示しています。ドライバーのレポートは、点呼一覧の集計単位を「ドライバー」にしてから作成してください。';
+      } else if (notFound) {
+        msg = '点呼一覧で選んだ' + (unit === 'driver' ? 'ドライバー' : '車両') + 'は、この期間に運行していないため、全体を表示しています。';
+      }
+      if (msg) mrMsg(msg);
     }
     // 1人（1台）を選んだ時の見せ方：全体の数字の代わりに、その対象の数字を使う
     function personView(base, e) {
@@ -1953,11 +1974,11 @@
         '<td' + (e.driveOverDays ? ' class="bad"' : '') + '>' + (maxCont ? fmtDur(maxCont) : '–') + (e.driveOverDays ? '<div class="mr-sub">休憩不足 ' + e.driveOverDays + '日</div>' : '') + '</td>' +
         '<td>' + (driveTotal ? fmtDur(driveTotal) : '–') + '</td></tr>';
       return '<section class="mr-sec"><h2>日ごとの記録</h2><div class="mr-scroll"><table class="mr-table mr-num mr-wide"><thead><tr><th class="l">日付</th>' +
-        (R ? '<th>輸送回数<br><small>回</small></th>' : '') + '<th>走行距離<br><small>km</small></th>' +
-        mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回</small></th>'; }).join('') +
-        (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
-        (m.hasScore ? '<th>安全スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>スコアを下げた警報</small></th>' : '') +
-        '<th>最長の連続運転</th><th>運転時間<br><small>合計</small></th></tr></thead><tbody>' + rowsHtml + '</tbody>' +
+        (R ? '<th>輸送<br>回数<br><small>回</small></th>' : '') + '<th>走行<br>距離<br><small>km</small></th>' +
+        mainCats.map(function (c) { return '<th>' + mrHead(c) + '<br><small>回</small></th>'; }).join('') +
+        (meCats.length ? '<th>モービル<br>アイ<br><small>回</small></th>' : '') +
+        (m.hasScore ? '<th>安全<br>スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>スコアを下げた警報</small></th>' : '') +
+        '<th>最長の<br>連続運転</th><th>運転時間<br><small>合計</small></th></tr></thead><tbody>' + rowsHtml + '</tbody>' +
         '<tfoot class="mr-total">' + foot + '</tfoot></table></div>' +
         '<p class="mr-note">合計の行の安全スコアは、期間全体の距離と警報で計算した点数です（日ごとの点数の平均ではありません）。</p></section>';
     }
@@ -2012,6 +2033,9 @@
     }
     // 日別の警報件数のグラフにマウスを乗せた時の吹き出し：乗せた色の警報と件数（太字）＋その日の内訳（多い順）
     var mrStackData = null;
+    // 月次レポートの表の見出し：単語の途中で折り返さないよう、改行する位置を決めておく（「|」で改行）
+    var MR_HEAD = { brake: '急|ブレーキ', speed: '速度|超過', stop: '一時停止|無視', tailgate: '車間距離|不足', belt: 'シートベルト' };
+    function mrHead(c) { return (MR_HEAD[c.key] || c.label).split('|').map(esc).join('<br>'); }
     function mrStackTipHtml(d, si) {
       var sd = mrStackData; if (!sd) return '';
       var day = addDays(sd.from, d), total = 0;
@@ -2138,13 +2162,13 @@
 
       // ---- 車両（ドライバー）別の一覧 ----
       var th = '<th class="l">' + (isDev ? '車両' : 'ドライバー') + '</th>' +
-        (isDev ? '<th>ODO 開始<br><small>' + md(m.from) + ' 0:00</small></th><th>ODO 終了<br><small>' + md(last) + ' 24:00</small></th><th>ODO差<br><small>km</small></th>' : '') +
-        '<th>走行距離<br><small>km</small></th><th>運行<br><small>日数</small></th>' +
-        (F.hasRuns || monthly.fleet.hasRuns ? '<th>輸送回数<br><small>回（2回/1回の日）</small></th>' : '') +
-        mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回<br>(/100km)</small></th>'; }).join('') +
-        (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
-        '<th>休憩不足<br><small>日数</small></th>' +
-        (m.hasScore ? '<th>安全スコア<br><small>点（前の期間）</small></th><th>80点未満<br><small>日数</small></th>' : '') +
+        (isDev ? '<th>ODO<br>開始<br><small>' + md(m.from) + ' 0:00</small></th><th>ODO<br>終了<br><small>' + md(last) + ' 24:00</small></th><th>ODO<br>距離差<br><small>km</small></th>' : '') +
+        '<th>走行<br>距離<br><small>km</small></th><th>運行<br>日数<br><small>日</small></th>' +
+        (F.hasRuns || monthly.fleet.hasRuns ? '<th>輸送<br>回数<br><small>回<br>(2回/1回の日)</small></th>' : '') +
+        mainCats.map(function (c) { return '<th>' + mrHead(c) + '<br><small>回<br>(/100km)</small></th>'; }).join('') +
+        (meCats.length ? '<th>モービル<br>アイ<br><small>回</small></th>' : '') +
+        '<th>休憩<br>不足<br><small>日数</small></th>' +
+        (m.hasScore ? '<th>安全<br>スコア<br><small>点<br>(前の期間)</small></th><th>' + CONFIG.score.okScore + '点<br>未満<br><small>日数</small></th>' : '') +
         (isDev ? '<th>燃費<br><small>km/L</small></th>' : '');
       var body = m.rows.map(function (r) {
         var odoDiff = r.odoStart != null && r.odoEnd != null ? r.odoEnd - r.odoStart : null;
@@ -2217,7 +2241,7 @@
       $('tk-mr-back').addEventListener('click', closeMonthly);
       $('tk-mr-make').addEventListener('click', makeMonthly);
       $('tk-mr-pdf').addEventListener('click', printMonthly);
-      $('tk-mr-who').addEventListener('change', renderMonthly);   // 取り直さずに表示だけ切り替える
+      $('tk-mr-who').addEventListener('change', function () { mrMsg(''); renderMonthly(); });   // 取り直さずに表示だけ切り替える
       $('tk-mr-notes').addEventListener('change', function () {
         store.set(MR_NOTES_KEY, $('tk-mr-notes').checked);
         if (monthly) { monthly.withNotes = $('tk-mr-notes').checked; renderMonthly(); }

@@ -274,6 +274,17 @@
 #tenko .s-mid { color: #b45309; }
 #tenko .s-bad { color: var(--tk-red); }
 #tenko .mr-chart { width: 100%; height: auto; display: block; }
+/* 列の多い表（車両別の一覧・日ごとの記録）：画面に収まらない時は横にスクロール。見出しは単語の途中で1文字ずつ折り返さない */
+#tenko .mr-scroll { overflow-x: auto; }
+#tenko .mr-table.mr-wide th { min-width: 3.6em; }
+#tenko .mr-table.mr-wide th.l { min-width: 0; }
+#tenko .mr-table.mr-wide td .mr-sub { font-size: 10px; }
+@media print {
+  #tenko .mr-scroll { overflow: visible; }
+  #tenko .mr-table.mr-wide { font-size: 9px; }
+  #tenko .mr-table.mr-wide th { font-size: 8.5px; padding: 3px 3px; min-width: 0; }
+  #tenko .mr-table.mr-wide td { padding: 3px 3px; }
+}
 /* 点呼の確認記録：1〜10日・11〜20日・21日〜末日の表を横に並べる */
 #tenko .mr-notes-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; }
 #tenko .mr-notes-col { flex: 1 1 260px; max-width: 340px; }

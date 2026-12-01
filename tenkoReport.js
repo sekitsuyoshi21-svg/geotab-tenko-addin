@@ -1952,13 +1952,13 @@
           '<td class="l mr-cause">' + (critAll || '<span class="mr-none">—</span>') + (e.lowDays ? '<div class="mr-sub">' + CONFIG.score.okScore + '点未満の日 ' + e.lowDays + '日</div>' : '') + '</td>' : '') +
         '<td' + (e.driveOverDays ? ' class="bad"' : '') + '>' + (maxCont ? fmtDur(maxCont) : '–') + (e.driveOverDays ? '<div class="mr-sub">休憩不足 ' + e.driveOverDays + '日</div>' : '') + '</td>' +
         '<td>' + (driveTotal ? fmtDur(driveTotal) : '–') + '</td></tr>';
-      return '<section class="mr-sec"><h2>日ごとの記録</h2><table class="mr-table mr-num"><thead><tr><th class="l">日付</th>' +
+      return '<section class="mr-sec"><h2>日ごとの記録</h2><div class="mr-scroll"><table class="mr-table mr-num mr-wide"><thead><tr><th class="l">日付</th>' +
         (R ? '<th>輸送回数<br><small>回</small></th>' : '') + '<th>走行距離<br><small>km</small></th>' +
         mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回</small></th>'; }).join('') +
         (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
         (m.hasScore ? '<th>安全スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>スコアを下げた警報</small></th>' : '') +
         '<th>最長の連続運転</th><th>運転時間<br><small>合計</small></th></tr></thead><tbody>' + rowsHtml + '</tbody>' +
-        '<tfoot class="mr-total">' + foot + '</tfoot></table>' +
+        '<tfoot class="mr-total">' + foot + '</tfoot></table></div>' +
         '<p class="mr-note">合計の行の安全スコアは、期間全体の距離と警報で計算した点数です（日ごとの点数の平均ではありません）。</p></section>';
     }
 
@@ -2141,7 +2141,7 @@
         (isDev ? '<th>ODO 開始<br><small>' + md(m.from) + ' 0:00</small></th><th>ODO 終了<br><small>' + md(last) + ' 24:00</small></th><th>ODO差<br><small>km</small></th>' : '') +
         '<th>走行距離<br><small>km</small></th><th>運行<br><small>日数</small></th>' +
         (F.hasRuns || monthly.fleet.hasRuns ? '<th>輸送回数<br><small>回（2回/1回の日）</small></th>' : '') +
-        mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回（/100km）</small></th>'; }).join('') +
+        mainCats.map(function (c) { return '<th>' + esc(c.label) + '<br><small>回<br>(/100km)</small></th>'; }).join('') +
         (meCats.length ? '<th>モービルアイ<br><small>回</small></th>' : '') +
         '<th>休憩不足<br><small>日数</small></th>' +
         (m.hasScore ? '<th>安全スコア<br><small>点（前の期間）</small></th><th>80点未満<br><small>日数</small></th>' : '') +
@@ -2153,14 +2153,15 @@
           (isDev ? '<td>' + num(r.odoStart) + '</td><td>' + num(r.odoEnd) + '</td><td>' + num(odoDiff) + '</td>' : '') +
           '<td>' + num(r.km) + '</td><td>' + r.activeDays + '</td>' +
           (F.hasRuns || monthly.fleet.hasRuns ? '<td>' + (r.hasRuns ? r.runs + ' <small>(' + r.runDays2 + '/' + r.runDays1 + ')</small>' : '–') + '</td>' : '') +
-          mainCats.map(function (c) { var n = r.c[c.key].cur; return '<td>' + n + ' <small>(' + fmt1(rate(n, r.km)) + ')</small></td>'; }).join('') +
+          // 回数と /100km を2段にして列の幅を詰める
+          mainCats.map(function (c) { var n = r.c[c.key].cur; return '<td>' + n + '<div class="mr-sub">(' + fmt1(rate(n, r.km)) + ')</div></td>'; }).join('') +
           (meCats.length ? '<td>' + meCats.reduce(function (a, c) { return a + r.c[c.key].cur; }, 0) + '</td>' : '') +
           '<td' + (r.driveOverDays ? ' class="bad"' : '') + '>' + r.driveOverDays + '</td>' +
           (m.hasScore ? '<td><b class="' + scoreCls(r.score) + '">' + r.score + '</b> <small>(' + (r.prevScore == null ? '–' : r.prevScore) + ')</small></td><td>' + r.lowDays + '</td>' : '') +
           (isDev ? '<td>' + (r.kpl == null ? '–' : r.kpl.toFixed(2)) + '</td>' : '') + '</tr>';
       }).join('');
       h += '<section class="mr-sec"><h2>' + (P ? '期間の合計' : (isDev ? '車両' : 'ドライバー') + '別の一覧<span class="mr-note">安全スコアの低い順</span>') + '</h2>' +
-        '<table class="mr-table mr-num"><thead><tr>' + th + '</tr></thead><tbody>' + body + '</tbody></table>' +
+        '<div class="mr-scroll"><table class="mr-table mr-num mr-wide"><thead><tr>' + th + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
         (isDev ? '<p class="mr-note">ODO：オドメーターの値（期間の初めの0時と、最終日の24時の時点）。走行距離：期間内のトリップの合計。両者は記録の方法が違うため、少し差が出ることがあります。「–」はデータが取れなかったものです。</p>'
           : (m.unknownKm > 0 ? '<p class="mr-note">ドライバーが分からない走行 ' + num(m.unknownKm) + ' km は、この一覧に含みません（サマリーには含みます）。</p>' : '')) +
         '</section>';

@@ -278,6 +278,7 @@
 #tenko .mr-scroll { overflow-x: auto; }
 #tenko .mr-table.mr-wide th { white-space: nowrap; }   /* 見出しは決めた位置（<br>）だけで改行する */
 #tenko .mr-table.mr-wide th.l { white-space: normal; }
+#tenko .mr-table th .mr-hd-l { display: inline-block; text-align: left; }   /* 2行の見出しを左でそろえる（急／ブレーキ） */
 #tenko .mr-table.mr-wide th.l { min-width: 0; }
 #tenko .mr-table.mr-wide td .mr-sub { font-size: 10px; }
 @media print {

@@ -1974,7 +1974,7 @@
         '<td' + (e.driveOverDays ? ' class="bad"' : '') + '>' + (maxCont ? fmtDur(maxCont) : '–') + (e.driveOverDays ? '<div class="mr-sub">休憩不足 ' + e.driveOverDays + '日</div>' : '') + '</td>' +
         '<td>' + (driveTotal ? fmtDur(driveTotal) : '–') + '</td></tr>';
       return '<section class="mr-sec"><h2>日ごとの記録</h2><div class="mr-scroll"><table class="mr-table mr-num mr-wide"><thead><tr><th class="l">日付</th>' +
-        (R ? '<th>輸送<br>回数<br><small>回</small></th>' : '') + '<th>走行<br>距離<br><small>km</small></th>' +
+        (R ? '<th>輸送回数<br><small>回</small></th>' : '') + '<th>走行<br>距離<br><small>km</small></th>' +
         mainCats.map(function (c) { return '<th>' + mrHead(c) + '<br><small>回</small></th>'; }).join('') +
         (meCats.length ? '<th>モービル<br>アイ<br><small>回</small></th>' : '') +
         (m.hasScore ? '<th>安全<br>スコア<br><small>点</small></th><th class="l">スコアが下がった原因<br><small>スコアを下げた警報</small></th>' : '') +
@@ -2034,8 +2034,13 @@
     // 日別の警報件数のグラフにマウスを乗せた時の吹き出し：乗せた色の警報と件数（太字）＋その日の内訳（多い順）
     var mrStackData = null;
     // 月次レポートの表の見出し：単語の途中で折り返さないよう、改行する位置を決めておく（「|」で改行）
-    var MR_HEAD = { brake: '急|ブレーキ', speed: '速度|超過', stop: '一時停止|無視', tailgate: '車間距離|不足', belt: 'シートベルト' };
-    function mrHead(c) { return (MR_HEAD[c.key] || c.label).split('|').map(esc).join('<br>'); }
+    var MR_HEAD = { brake: '急ブレ|ーキ', speed: '速度|超過', stop: '一時停止|無視', tailgate: '車間距離|不足', belt: 'シートベルト' };
+    // MR_HEAD_LEFT：2行の見出しを左でそろえる項目（例：「急ブレ／ーキ」を文章の折り返しと同じ形にする）
+    var MR_HEAD_LEFT = { brake: 1 };
+    function mrHead(c) {
+      var h = (MR_HEAD[c.key] || c.label).split('|').map(esc).join('<br>');
+      return MR_HEAD_LEFT[c.key] ? '<span class="mr-hd-l">' + h + '</span>' : h;
+    }
     function mrStackTipHtml(d, si) {
       var sd = mrStackData; if (!sd) return '';
       var day = addDays(sd.from, d), total = 0;
@@ -2164,7 +2169,7 @@
       var th = '<th class="l">' + (isDev ? '車両' : 'ドライバー') + '</th>' +
         (isDev ? '<th>ODO<br>開始<br><small>' + md(m.from) + ' 0:00</small></th><th>ODO<br>終了<br><small>' + md(last) + ' 24:00</small></th><th>ODO<br>距離差<br><small>km</small></th>' : '') +
         '<th>走行<br>距離<br><small>km</small></th><th>運行<br>日数<br><small>日</small></th>' +
-        (F.hasRuns || monthly.fleet.hasRuns ? '<th>輸送<br>回数<br><small>回<br>(2回/1回の日)</small></th>' : '') +
+        (F.hasRuns || monthly.fleet.hasRuns ? '<th>輸送回数<br><small>回<br>(2回/1回の日)</small></th>' : '') +
         mainCats.map(function (c) { return '<th>' + mrHead(c) + '<br><small>回<br>(/100km)</small></th>'; }).join('') +
         (meCats.length ? '<th>モービル<br>アイ<br><small>回</small></th>' : '') +
         '<th>休憩<br>不足<br><small>日数</small></th>' +

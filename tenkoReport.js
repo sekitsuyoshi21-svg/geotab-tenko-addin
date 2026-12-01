@@ -2093,6 +2093,16 @@
         '「注意」＝前日' + T.minCount + '回以上かつ平均の' + T.upRatio + '倍以上、' +
         '「改善」＝平均の' + T.downRatio + '倍以下（普段なら前日の距離で1回以上出ている人のみ）、' +
         '前日' + CONFIG.minDistanceKm + 'km未満は「参考」。';
+      // 安全スコアの内訳（計算に使う CONFIG.score から作る。重みを変えればここも変わる）
+      var S = CONFIG.score, seen = {};
+      var wl = S.types.filter(function (t) { return t.label && (t.sev === 'crit' || t.score) && !seen[t.label] && (seen[t.label] = 1); })
+        .sort(function (a, b) { return b.w - a.w; })
+        .map(function (t) { return t.label + ' ' + t.w + (t.minSec ? '（' + t.minSec + '秒以上）' : ''); });
+      $('tk-scorerule').textContent = '※安全スコアの内訳：1回あたりの減点＝' + wl.join('・') + '。' +
+        '前日の減点の合計を走行100kmあたりに直して点数にします（減点0なら100点。例：200km走って減点10なら100kmあたり5で' +
+        Math.round(100 * Math.exp(-5 / 20)) + '点）。走行' + S.minKm + 'km未満の日は' + S.minKm + 'kmとして計算。' +
+        S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤で、' + S.okScore + '点未満は「注意」。' +
+        'モービルアイの警報と、急ブレーキ・急加速などは安全スコアに入れません。';
       $('tk-date').value = ymd(addDays(new Date(), -1));
       $('tk-date').max = ymd(new Date());
       $('tk-reload').addEventListener('click', load);

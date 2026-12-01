@@ -2359,6 +2359,40 @@
     };
   }
 
+  // 表の横スクロールバーを画面下に常に表示する（表のスクロールと双方向に連動）
+  function setupStickyHScroll() {
+    var wrap = document.querySelector('#tenko .tk-tablewrap');
+    var bar = document.getElementById('tk-hscroll');
+    var inner = document.getElementById('tk-hscroll-inner');
+    if (!wrap || !bar || !inner || bar.getAttribute('data-ready')) return;
+    bar.setAttribute('data-ready', '1');
+    function update() {
+      var table = wrap.querySelector('table');
+      var sw = table ? table.scrollWidth : wrap.scrollWidth;
+      inner.style.width = sw + 'px';
+      bar.hidden = sw <= wrap.clientWidth + 1;
+      if (!bar.hidden) bar.scrollLeft = wrap.scrollLeft;
+    }
+    bar.addEventListener('scroll', function () {
+      if (wrap.scrollLeft !== bar.scrollLeft) wrap.scrollLeft = bar.scrollLeft;
+    });
+    wrap.addEventListener('scroll', function () {
+      if (bar.scrollLeft !== wrap.scrollLeft) bar.scrollLeft = wrap.scrollLeft;
+    });
+    window.addEventListener('resize', update);
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(update);
+      ro.observe(wrap);
+      var t = wrap.querySelector('table'); if (t) ro.observe(t);
+    }
+    if (window.MutationObserver) {
+      new MutationObserver(update).observe(wrap, { childList: true, subtree: true, characterData: true });
+    }
+    update();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupStickyHScroll);
+  else setupStickyHScroll();
+
   var isDemo = location.protocol === 'file:' || /[?&]demo=1\b/.test(location.search);
   if (isDemo) {
     document.addEventListener('DOMContentLoaded', function () {

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>点呼支援レポート</title>
-  <link rel="stylesheet" href="tenkoReport.css?v=20261130y">
+  <link rel="stylesheet" href="tenkoReport.css?v=20261201a">
 </head>
 <body>
 <div id="tenko">
@@ -95,6 +95,8 @@
       <tbody id="tk-body"></tbody>
     </table>
   </div>
+  <!-- 画面の下に常に出る横スクロールバー（表と連動） -->
+  <div id="tk-hscroll" class="tk-hscroll" aria-hidden="true" hidden><div id="tk-hscroll-inner"></div></div>
 
   <footer class="tk-foot">
     <p id="tk-rule"></p>
@@ -135,6 +137,6 @@
     </div>
   </div>
 </div>
-<script src="tenkoReport.js?v=20261130y"></script>
+<script src="tenkoReport.js?v=20261201a"></script>
 </body>
 </html>

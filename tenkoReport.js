@@ -1993,11 +1993,15 @@
         s += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="' + (t === 0 ? CHART.axis : CHART.grid) + '"/>' +
           '<text x="' + (ml - 6) + '" y="' + (Y(t) + 3.5) + '" text-anchor="end" font-size="11" fill="' + CHART.muted + '">' + t + '</text>';
       }
+      // マウスを乗せた時の吹き出し用に、日ごとの件数を残しておく
+      mrStackData = { from: m.from, series: series };
       for (var d = 0; d < n; d++) {
         var x = ml + d * band + (band - bw) / 2, base = 0, day = addDays(m.from, d), wd = day.getDay();
-        series.forEach(function (sr) {
+        // その日の列全体（透明）：棒の上や細い部分にマウスがあっても、その日の内訳を出す
+        s += '<rect class="mr-hit" data-d="' + d + '" x="' + (ml + d * band) + '" y="' + mt + '" width="' + band + '" height="' + ph + '" fill="transparent"/>';
+        series.forEach(function (sr, si) {
           var v = sr.v[d]; if (!v) return;
-          s += '<rect x="' + x + '" y="' + Y(base + v) + '" width="' + bw + '" height="' + (Y(base) - Y(base + v)) + '" fill="' + sr.color + '"/>';
+          s += '<rect class="mr-hit mr-seg" data-d="' + d + '" data-s="' + si + '" x="' + x + '" y="' + Y(base + v) + '" width="' + bw + '" height="' + (Y(base) - Y(base + v)) + '" fill="' + sr.color + '"/>';
           base += v;
         });
         s += '<text x="' + (ml + d * band + band / 2) + '" y="' + (H - mb + 14) + '" text-anchor="middle" font-size="10" fill="' + (wd === 0 ? '#c53030' : wd === 6 ? '#2b6cb0' : CHART.muted) + '">' + day.getDate() + '</text>';
@@ -2006,6 +2010,22 @@
       var legend = '<div class="mr-legend">' + series.map(function (sr) { return '<span><i style="background:' + sr.color + '"></i>' + esc(sr.label) + '</span>'; }).join('') + '</div>';
       return legend + s;
     }
+    // 日別の警報件数のグラフにマウスを乗せた時の吹き出し：乗せた色の警報と件数（太字）＋その日の内訳（多い順）
+    var mrStackData = null;
+    function mrStackTipHtml(d, si) {
+      var sd = mrStackData; if (!sd) return '';
+      var day = addDays(sd.from, d), total = 0;
+      var items = sd.series.map(function (sr, i) { total += sr.v[d]; return { i: i, label: sr.label, color: sr.color, v: sr.v[d] }; })
+        .filter(function (it) { return it.v > 0; }).sort(function (a, b) { return b.v - a.v; });
+      var h = '';
+      if (si != null && sd.series[si]) h += '<div class="mr-tip-main"><i style="background:' + sd.series[si].color + '"></i>' + esc(sd.series[si].label) + '　' + sd.series[si].v[d] + '件</div>';
+      h += '<div class="mr-tip-day">' + (day.getMonth() + 1) + '/' + day.getDate() + '（' + WEEK[day.getDay()] + '）　合計 ' + total + '件</div>';
+      h += items.length ? items.map(function (it) {
+        return '<div class="mr-tip-row' + (it.i === si ? ' on' : '') + '"><i style="background:' + it.color + '"></i><span>' + esc(it.label) + '</span><b>' + it.v + '</b></div>';
+      }).join('') : '<div class="mr-tip-row">警報なし</div>';
+      return h;
+    }
+
     // 日別の安全スコア（折れ線。80点・60点の線つき）
     function mrScoreChart(m) {
       var W = 1000, H = 190, ml = 36, mr = 10, mt = 12, mb = 30, n = m.nDays, S = CONFIG.score;
@@ -2299,6 +2319,24 @@
         tip.style.top = (ev.clientY - box.top + $('tk-modal-box').scrollTop - 30) + 'px';
       });
       $('tk-modal-body').addEventListener('mouseleave', function () { $('tk-tip').hidden = true; });
+
+      // 月次レポートの警報件数のグラフ：マウスを乗せると何の警報か（件数とその日の内訳）を出す
+      var mrTip = document.createElement('div');
+      mrTip.className = 'mr-tip'; mrTip.hidden = true;
+      $('tk-mr').appendChild(mrTip);   // 月次レポートの画面では #tk-mr 以外が隠れるため、その中に置く
+      $('tk-mr-out').addEventListener('mousemove', function (ev) {
+        var t = ev.target;
+        if (!t.classList || !t.classList.contains('mr-hit')) { mrTip.hidden = true; return; }
+        mrTip.innerHTML = mrStackTipHtml(+t.getAttribute('data-d'), t.hasAttribute('data-s') ? +t.getAttribute('data-s') : null);
+        mrTip.hidden = false;
+        // 画面の右端・下端からはみ出さないように位置を決める
+        var w = mrTip.offsetWidth, h = mrTip.offsetHeight;
+        var left = ev.clientX + 14, top = ev.clientY + 14;
+        if (left + w > window.innerWidth - 8) left = ev.clientX - w - 14;
+        if (top + h > window.innerHeight - 8) top = Math.max(8, ev.clientY - h - 14);
+        mrTip.style.left = left + 'px'; mrTip.style.top = top + 'px';
+      });
+      $('tk-mr-out').addEventListener('mouseleave', function () { mrTip.hidden = true; });
 
       var body = $('tk-body');
       body.addEventListener('input', function (ev) {

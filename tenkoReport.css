@@ -274,6 +274,19 @@
 #tenko .s-mid { color: #b45309; }
 #tenko .s-bad { color: var(--tk-red); }
 #tenko .mr-chart { width: 100%; height: auto; display: block; }
+/* 月次レポートの警報件数のグラフ：マウスを乗せた時の吹き出し */
+#tenko .mr-chart .mr-seg:hover { stroke: #1c2533; stroke-width: 1.5; }
+#tenko .mr-tip { position: fixed; z-index: 2000; pointer-events: none; background: #fff; color: #1c2533; border: 1px solid #c5cfdc; border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(15, 25, 40, .18); padding: 8px 10px; font-size: 12px; line-height: 1.6; min-width: 170px; }
+#tenko .mr-tip[hidden] { display: none; }
+#tenko .mr-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+#tenko .mr-tip-main { font-size: 14px; font-weight: 700; margin-bottom: 2px; }
+#tenko .mr-tip-day { color: var(--tk-gray); border-bottom: 1px solid var(--tk-line); margin-bottom: 3px; padding-bottom: 2px; }
+#tenko .mr-tip-row { display: flex; align-items: center; gap: 0; }
+#tenko .mr-tip-row span { flex: 1; padding-right: 14px; }
+#tenko .mr-tip-row b { font-variant-numeric: tabular-nums; }
+#tenko .mr-tip-row.on { font-weight: 700; }
+@media print { #tenko .mr-tip { display: none !important; } }
 #tenko .mr-legend { display: flex; gap: 14px; font-size: 12px; color: #2d3a4b; margin: 2px 0 2px 36px; }
 #tenko .mr-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 #tenko .mr-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }

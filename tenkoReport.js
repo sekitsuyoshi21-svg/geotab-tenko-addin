@@ -1834,11 +1834,26 @@
       if (to < from) to = from;
       $('tk-mr-from').value = ymd(from); $('tk-mr-to').value = ymd(to);
     }
+    // 月次レポートを作った時の条件（グループ・集計単位・項目とルール・モービルアイの表示）。
+    // 点呼一覧でこれらを変えてから開いた時に、前の条件のレポートを出したままにしないために使う
+    function mrCondKey() {
+      var gid = $('tk-group').value;
+      return [gid, $('tk-unit').value, showMe ? 'me' : 'nome'].concat(categoriesFor(gid).map(function (c) {
+        return c.key + ':' + c.ruleIds.join('+');
+      })).join('|');
+    }
     function openMonthly() {
       if (!$('tk-mr-from').value) mrPreset('last');
       $('tk-mr-notes').checked = store.get(MR_NOTES_KEY) === true;
       $('tenko').classList.add('mr-mode');
       window.scrollTo(0, 0);
+      // 前に作ったレポートの条件が今と違う時は、古いレポートを消して今の条件で作り直す
+      if (monthly && monthly.condKey !== mrCondKey()) {
+        monthly = null;
+        $('tk-mr-out').innerHTML = '';
+        $('tk-mr-pdf').disabled = true;
+        makeMonthly();
+      }
     }
     function closeMonthly() { $('tenko').classList.remove('mr-mode'); }
 
@@ -1853,7 +1868,9 @@
       // 比較する前の期間：1日〜末日のちょうど1か月なら前の月、それ以外は同じ日数だけ前
       var fullMonth = from.getDate() === 1 && toExcl.getDate() === 1 && (toExcl.getMonth() - from.getMonth() + 12) % 12 === 1;
       var prevFrom = fullMonth ? new Date(from.getFullYear(), from.getMonth() - 1, 1) : addDays(from, -nDays);
-      var gid = $('tk-group').value, unit = $('tk-unit').value;
+      var gid = $('tk-group').value, unit = $('tk-unit').value, condKey = mrCondKey();
+      var opt0 = $('tk-group').selectedOptions[0];
+      var groupName = gid && opt0 ? opt0.textContent.replace(/^[\s　]+/, '') : 'すべて';
       mrLoading = true;
       $('tk-mr-make').disabled = true; $('tk-mr-pdf').disabled = true;
       $('tk-mr-out').innerHTML = '';
@@ -1864,8 +1881,9 @@
           raw.centerOf = centerOfFor(raw.devices, raw.center);
           monthly = aggregateMonthly(raw, unit, { from: from, toExcl: toExcl, prevFrom: prevFrom });
           monthly.fullMonth = fullMonth;
-          var opt = $('tk-group').selectedOptions[0];
-          monthly.groupName = gid && opt ? opt.textContent.replace(/^[\s　]+/, '') : 'すべて';
+          // グループ名は「作成」を押した時のもの（読み込み中にグループを変えても、データと名前がずれないように）
+          monthly.groupName = groupName;
+          monthly.condKey = condKey;
           monthly.withNotes = $('tk-mr-notes').checked;
           mrMsg(monthly.rows.length ? '' : 'この期間に運行した対象がありません。期間・グループ・集計単位を確認してください。');
           fillWho(unit);

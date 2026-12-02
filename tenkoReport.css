@@ -261,6 +261,14 @@
 #tenko .tk-rulebar-body select, #tenko .tk-drive-rule-body { width: 190px; min-width: 190px; max-width: 190px; font-size: 12px; padding: 3px 6px; }
 #tenko .tk-drive-rule { width: 190px; gap: 2px; }
 #tenko .tk-rulebar-body .tk-rule-count { font-size: 10px; }
+/* 上の操作欄（運行日・グループ・車両・ドライバー・集計単位・表示とボタン）も、判定に使うルールの欄と同じ大きさにそろえる
+   （項目名 12px、選択欄・ボタンは文字 12px・高さ約26px、グループ・車両・ドライバーの選択欄は幅 190px） */
+#tenko > .tk-toolbar { gap: 8px 14px; padding: 10px 12px; }
+#tenko > .tk-toolbar label { font-size: 12px; gap: 2px; }
+#tenko > .tk-toolbar input, #tenko > .tk-toolbar select { font-size: 12px; padding: 3px 6px; height: 26px; }
+#tenko > .tk-toolbar select.tk-wide { width: 190px; min-width: 190px; max-width: 190px; }
+#tenko > .tk-toolbar .tk-btn, #tenko > .tk-toolbar .tk-btn.tk-btn-sel { font-size: 12px; padding: 3px 10px; line-height: normal; height: 26px; }
+#tenko > .tk-toolbar .tk-hint { font-size: 10px; }
 
 /* ===== 月次レポート ===== */
 #tenko .tk-mr { display: none; }

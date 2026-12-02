@@ -358,3 +358,109 @@
   #tenko .mr-table thead { display: table-header-group; }
   #tenko { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ===== 運転手教育用レポート（A4縦・1人1枚） ===== */
+@page edu { size: A4 portrait; margin: 7mm; }
+#tenko .ed-wrap { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+#tenko .ed-sheet { --ed-ink: #1c2533; --ed-sub: #5f6b7a; --ed-line: #e3e7ee; --ed-green: #1f8a4c; --ed-green-bg: #eef8f1; --ed-orange: #d9822b; --ed-orange-bg: #fff6ec; --ed-red: #c53030;
+  width: 196mm; background: #fff; color: var(--ed-ink); padding: 7mm 8mm; box-shadow: 0 2px 10px rgba(15, 25, 40, .12); border-radius: 4px; font-size: 11.5px; line-height: 1.45; }
+#tenko .ed-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+#tenko .ed-brand { font-weight: 800; font-size: 15px; letter-spacing: .02em; border-bottom: 2px solid #bfc6d1; display: inline-block; padding-right: 30px; margin-bottom: 8px; }
+#tenko .ed-head h1 { font-size: 21px; color: var(--ed-ink); margin: 0 0 2px; letter-spacing: .01em; }
+#tenko .ed-head p { margin: 0; font-size: 11.5px; }
+#tenko .ed-period { background: #f3f5f8; border-radius: 6px; padding: 6px 10px; font-size: 11px; white-space: nowrap; line-height: 1.55; }
+#tenko .ed-sm { font-size: 10px; color: var(--ed-sub); }
+#tenko .ed-summary { display: flex; gap: 8px; margin-top: 10px; }
+#tenko .ed-who { flex: 0 0 41%; display: flex; background: #f3f5f8; border-radius: 6px; padding: 8px 10px; }
+#tenko .ed-who > div { flex: 1; min-width: 0; padding: 0 8px; }
+#tenko .ed-who > div + div { border-left: 1px solid #cfd5de; }
+#tenko .ed-who span, #tenko .ed-kpis span { display: block; font-size: 10.5px; color: var(--ed-sub); }
+#tenko .ed-who strong { display: block; font-size: 19px; line-height: 1.3; margin-top: 2px; overflow-wrap: anywhere; }
+#tenko .ed-who strong.ed-org { font-size: 15px; }
+#tenko .ed-who small { display: block; font-size: 9.5px; color: var(--ed-sub); word-break: keep-all; }
+#tenko .ed-kpis { flex: 1; display: grid; grid-template-columns: 1.2fr 1fr .8fr 1fr; border: 1px solid var(--ed-line); border-radius: 6px; }
+#tenko .ed-kpis > div { padding: 7px 8px; text-align: center; }
+#tenko .ed-kpis > div + div { border-left: 1px solid var(--ed-line); }
+#tenko .ed-kpis strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.3; }
+#tenko .ed-kpis strong small { font-size: 10.5px; font-weight: 400; margin-left: 2px; color: var(--ed-sub); }
+#tenko .ed-kpis strong b.s-good, #tenko .ed-kpis strong b:not([class]) { color: var(--ed-ink); }
+#tenko .ed-delta { display: block; font-size: 11px; font-weight: 700; color: var(--ed-sub); }
+#tenko .ed-delta.up { color: var(--ed-green); }
+#tenko .ed-delta.down { color: var(--ed-red); }
+
+#tenko .ed-sec { margin-top: 10px; }
+#tenko .ed-sec h2 { font-size: 15px; margin: 0 0 4px; color: var(--ed-ink); display: flex; align-items: center; gap: 6px; }
+#tenko .ed-sec h2 small { font-size: 12px; font-weight: 700; }
+#tenko .ed-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+#tenko .ed-table thead th { background: #3a4048; color: #fff; font-weight: 700; padding: 4px 6px; text-align: center; font-size: 11px; }
+#tenko .ed-table tbody th { text-align: left; padding: 3px 6px; white-space: nowrap; font-size: 11.5px; }
+#tenko .ed-table td { padding: 3px 6px; border-bottom: 1px solid var(--ed-line); white-space: nowrap; }
+#tenko .ed-table tbody th { border-bottom: 1px solid var(--ed-line); }
+#tenko .ed-table td.ed-metric { font-size: 9.5px; color: #3a4553; white-space: normal; }
+#tenko .ed-table td b { font-size: 12px; }
+#tenko .ed-table td b small { font-weight: 400; font-size: 10px; }
+#tenko .ed-table .ed-sub { font-size: 9px; color: var(--ed-sub); margin-left: 3px; }
+#tenko .ed-table td.ed-diff { font-weight: 700; }
+#tenko .ed-table td.ed-diff.good { color: var(--ed-green); }
+#tenko .ed-table td.ed-diff.bad { color: var(--ed-red); }
+#tenko .ed-table td:last-child { text-align: center; }
+#tenko .ed-badge { display: inline-block; min-width: 40px; padding: 0 8px; border-radius: 4px; font-size: 10.5px; font-weight: 700; }
+#tenko .ed-b-better { background: #d9f0e0; color: var(--ed-green); }
+#tenko .ed-b-good { background: #e6f4ea; color: #2b7a45; }
+#tenko .ed-b-warn { background: #fde3cf; color: #b4501a; }
+#tenko .ed-b-flat { background: #eef1f5; color: var(--ed-sub); }
+
+#tenko .ed-two { display: flex; gap: 10px; margin-top: 10px; }
+#tenko .ed-two > .ed-box { flex: 1; min-width: 0; }
+#tenko .ed-box { border: 1px solid var(--ed-line); border-radius: 8px; padding: 8px 12px; }
+#tenko .ed-box h3 { font-size: 14px; margin: 0 0 4px; display: flex; align-items: center; gap: 6px; color: var(--ed-ink); }
+#tenko .ed-box ul { margin: 2px 0 0; padding-left: 16px; }
+#tenko .ed-box li { margin: 2px 0; }
+#tenko .ed-good { background: var(--ed-green-bg); border-color: #cfe9d7; }
+#tenko .ed-good h3 { background: #dff2e5; margin: -8px -12px 6px; padding: 6px 12px; border-radius: 8px 8px 0 0; }
+#tenko .ed-improve { background: var(--ed-orange-bg); border-color: #f6dcc0; }
+#tenko .ed-improve h3 { background: #fdebd8; margin: -8px -12px 6px; padding: 6px 12px; border-radius: 8px 8px 0 0; color: #b4501a; }
+#tenko .ed-improve p { margin: 2px 0; }
+#tenko .ed-imp-title { font-weight: 700; font-size: 12.5px; }
+#tenko .ed-imp-fact { font-size: 10.5px; color: var(--ed-sub); }
+#tenko .ed-imp-sub { font-size: 11px; border-top: 1px dashed #efc9a3; padding-top: 3px; margin-top: 4px !important; }
+#tenko .ed-fuel { margin-top: 10px; }
+#tenko .ed-fuel h3 { background: #f3f5f8; margin: -8px -12px 8px; padding: 6px 12px; border-radius: 8px 8px 0 0; }
+#tenko .ed-fuel-body { display: flex; align-items: center; gap: 10px; }
+#tenko .ed-fuel-now, #tenko .ed-fuel-cmp { border-radius: 6px; padding: 6px 12px; text-align: center; }
+#tenko .ed-fuel-now { background: #f3f5f8; }
+#tenko .ed-fuel-cmp { background: var(--ed-green-bg); color: var(--ed-green); }
+#tenko .ed-fuel-cmp.bad { background: #fdeeee; color: var(--ed-red); }
+#tenko .ed-fuel-cmp.flat { background: #f3f5f8; color: var(--ed-ink); }
+#tenko .ed-fuel-now span, #tenko .ed-fuel-cmp span { display: block; font-size: 10.5px; color: var(--ed-ink); text-align: left; }
+#tenko .ed-fuel-now strong { font-size: 22px; white-space: nowrap; }
+#tenko .ed-fuel-now strong small { font-size: 11px; margin-left: 2px; }
+#tenko .ed-fuel-cmp strong { display: block; font-size: 14px; white-space: nowrap; }
+#tenko .ed-fuel-cmp small { font-size: 11px; }
+#tenko .ed-fuel-tips { flex: 1; border-left: 1px solid var(--ed-line); padding-left: 14px; }
+#tenko .ed-fuel-tips p { margin: 0; font-weight: 700; font-size: 12px; }
+#tenko .ed-comments .ed-box { padding-bottom: 6px; }
+#tenko .ed-write { min-height: 26mm; font-size: 12px; white-space: pre-wrap; outline: none; line-height: 7.5mm;
+  background-image: linear-gradient(to bottom, transparent calc(7.5mm - 1px), #e8ebf0 calc(7.5mm - 1px)); background-size: 100% 7.5mm; }
+#tenko .ed-write:focus { box-shadow: inset 0 0 0 2px #c9dcf3; border-radius: 4px; }
+#tenko .ed-foot { margin-top: 6px; font-size: 9px; color: var(--ed-sub); }
+/* 見出しのアイコン（CSSだけで描く） */
+#tenko .ed-ico { display: inline-block; width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; position: relative; }
+#tenko .ed-ico-bar { border-radius: 0; background: linear-gradient(#3a4048, #3a4048) 1px 100% / 3px 60% no-repeat,
+  linear-gradient(#3a4048, #3a4048) 6px 100% / 3px 100% no-repeat, linear-gradient(#3a4048, #3a4048) 11px 100% / 3px 40% no-repeat; }
+#tenko .ed-ico-ok { background: var(--ed-green); }
+#tenko .ed-ico-ok::after { content: ''; position: absolute; left: 5px; top: 3px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#tenko .ed-ico-target { background: radial-gradient(circle, var(--ed-orange) 0 2px, #fff 2px 4px, var(--ed-orange) 4px 6px, #fff 6px 7px, var(--ed-orange) 7px); }
+#tenko .ed-ico-fuel { border-radius: 2px 2px 1px 1px; width: 11px; flex-basis: 11px; background: #3a4048; }
+#tenko .ed-ico-fuel::after { content: ''; position: absolute; left: 2px; top: 2px; width: 7px; height: 4px; background: #fff; border-radius: 1px; }
+#tenko .ed-ico-msg { background: transparent; border: 1.5px solid #3a4048; border-radius: 50% 50% 50% 10%; width: 15px; height: 13px; }
+
+/* 教育用の時は、画面でも紙のように見せる。印刷はA4縦・1人1ページ */
+#tenko.mr-mode.edu-mode #tk-mr-out { background: #e9edf2; padding: 18px 8px; border-radius: 8px; }
+@media print {
+  #tenko.mr-mode.edu-mode #tk-mr-out { background: none; padding: 0; }
+  #tenko .ed-wrap { display: block; }
+  #tenko .ed-sheet { page: edu; width: auto; box-shadow: none; border-radius: 0; padding: 0; break-after: page; break-inside: avoid; }
+  #tenko .ed-sheet:last-child { break-after: auto; }
+  #tenko .ed-write:focus { box-shadow: none; }
+}

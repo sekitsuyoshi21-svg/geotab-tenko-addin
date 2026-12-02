@@ -1440,7 +1440,7 @@
     // 1指標×8日の棒グラフ。前日だけ濃い青、比較の7日間は薄い青
     // digits：小数の桁数（燃費など）。値が null の日は棒を出さず「データなし」
     function weekChart(rawValues, days, unit, integer, digits) {
-      var W = 320, H = 168, ml = 34, mr = 8, mt = 18, mb = 30;
+      var W = 320, H = 128, ml = 34, mr = 8, mt = 16, mb = 30;   // 推移のポップアップをコンパクトにするため、高さを低めに
       var values = rawValues.map(function (v) { return v == null ? 0 : v; });
       var fmtV = function (i) {
         var v = rawValues[i];

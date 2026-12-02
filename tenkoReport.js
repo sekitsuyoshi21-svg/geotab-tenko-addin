@@ -70,6 +70,8 @@
       company: 'J21 Mobility',
       rows: ['brake', 'accel', 'corner', 'speed', 'belt', 'idle', 'tailgate', 'phone', 'smoke', 'stop', 'drive', 'me', 'fuel'],
       zeroGood: ['phone', 'belt', 'smoke', 'stop', 'speed'],
+      // 良かった点：改善してほしい点 ＝ 7:3。良かった点は最大5つ、改善してほしい点は1つに絞る
+      praiseCount: 5,
       items: {
         brake:    { metric: '100km当たりの発生回数', weight: 5, title: '急ブレーキを減らしましょう。', body: '前方をよく見て車間距離を十分にとり、早めのアクセルオフ・ゆるやかなブレーキを心がけてください。' },
         accel:    { metric: '100km当たりの発生回数', weight: 4, title: '発進・加速をおだやかにしましょう。', body: '発進はゆっくりと、アクセルはじわっと踏み込みましょう。燃費の改善にもつながります。' },
@@ -2310,7 +2312,7 @@
             '<td>' + (b ? '<span class="ed-badge ' + b[1] + '">' + b[0] + '</span>' : '–') + '</td></tr>';
         }).join('') + '</tbody></table></section>';
 
-      // ---- 良かった点 ----
+      // ---- 良かった点（伝える内容の7割。CONFIG.edu.praiseCount 件まで、良い順に挙げる） ----
       var good = [];
       if (fuel && fuel.status === 'better') good.push('燃費が ' + fuel.cur.toFixed(2) + ' km/L（' + pw + '比 ' + signed(fuel.pct, 1) + '%）に改善しました。');
       if (e.score != null && e.prevScore != null && e.score > e.prevScore) good.push('安全運転スコアが ' + e.score + '点（' + pw + '比 +' + (e.score - e.prevScore) + '点）に上がりました。');
@@ -2318,25 +2320,30 @@
       var keep = zeros.filter(function (it) { return !it.hasPrev || it.prev === 0; }), gone = zeros.filter(function (it) { return it.hasPrev && it.prev > 0; });
       if (gone.length) good.push(gone.map(function (it) { return it.label; }).join('・') + 'が 0 件になりました。');
       if (keep.length) good.push(keep.map(function (it) { return it.label; }).join('・') + 'の検知 0 件を維持できています。');
-      var dec = items.filter(function (it) { return it.key !== 'fuel' && it.status === 'better' && it.pct != null && it.cur > 0; })
-        .sort(function (a, b) { return a.pct - b.pct; })[0];
-      if (dec) good.push(dec.label + 'が ' + signed(dec.pct, 0) + '% 減少し、安定した運転ができています。');
-      if (!good.length) good.push(e.activeDays + '日間の運行、お疲れさまでした。');
-      if (e.score != null && e.score >= S.okScore && good.length < 3) good.push('安全運転スコアは ' + e.score + '点で、良好な水準です。');
+      // 減った項目（減った割合の大きい順に2つまで）
+      items.filter(function (it) { return it.key !== 'fuel' && it.status === 'better' && it.pct != null && it.cur > 0; })
+        .sort(function (a, b) { return a.pct - b.pct; }).slice(0, 2).forEach(function (it) {
+          var drv = /^(brake|accel|corner|speed|tailgate|me)$/.test(it.key);
+          good.push(it.label + 'が ' + pw + 'より ' + signed(it.pct, 0) + '% 減り、' + (drv ? '安定した運転ができています。' : 'よく意識できています。'));
+        });
+      if (byKey.drive && byKey.drive.cur === 0 && e.activeDays) good.push('4時間を超える連続運転はなく、休憩をしっかりとれています。');
+      if (e.score != null && e.score >= S.okScore && !(e.prevScore != null && e.score > e.prevScore)) good.push('安全運転スコアは ' + e.score + '点で、良好な水準です。');
+      if (fuel && fuel.status === 'flat') good.push('燃費は ' + fuel.cur.toFixed(2) + ' km/L で、' + pw + 'と同じ水準を保てています。');
+      good.push(e.activeDays + '日間・' + num(e.km) + ' km の運行、お疲れさまでした。');
+      good = good.slice(0, E.praiseCount || 5);
 
-      // ---- 改善してほしい点（回数のある項目から、優先度の高いもの） ----
+      // ---- 改善してほしい点（伝える内容の3割。いちばん大事な1点だけに絞る） ----
       var cand = items.filter(function (it) { return it.key !== 'fuel' && it.cur > 0 && it.weight; }).sort(function (a, b) {
         return ((b.status === 'warn' ? 100 : 0) + b.weight) - ((a.status === 'warn' ? 100 : 0) + a.weight) || b.cur - a.cur;
       });
       var main = cand[0], I0 = main && E.items[main.key];
       var improve = main
-        ? '<p class="ed-imp-title">' + esc(I0.title) + '</p><p>' + esc(I0.body) + '</p>' +
-          '<p class="ed-imp-fact">当月 ' + num(main.cur, main.digits) + ' ' + main.unit + (main.hasPrev ? '（' + pw + ' ' + num(main.prev, main.digits) + ' ' + main.unit + '）' : '') + '</p>' +
-          (cand[1] ? '<p class="ed-imp-sub">あわせて：' + esc(E.items[cand[1].key].title) + '</p>' : '')
-        : '<p class="ed-imp-title">この調子で安全運転を続けましょう。</p><p>期間中、注意が必要な運転の記録はありませんでした。</p>';
+        ? '<p class="ed-imp-title">' + esc(I0.title) + '</p><p>' + esc(I0.body) + '</p>'
+        : '<p class="ed-imp-title">この調子で安全運転を続けましょう。</p>';
 
-      h += '<section class="ed-two"><div class="ed-box ed-good"><h3><i class="ed-ico ed-ico-ok"></i>良かった点</h3><ul>' +
-        good.slice(0, 3).map(function (g) { return '<li>' + esc(g) + '</li>'; }).join('') + '</ul></div>' +
+      // 内容を「良かった点」7：「改善してほしい点」3 にするため、枠の幅も 7:3
+      h += '<section class="ed-two ed-praise"><div class="ed-box ed-good"><h3><i class="ed-ico ed-ico-ok"></i>良かった点</h3><ul>' +
+        good.map(function (g) { return '<li>' + esc(g) + '</li>'; }).join('') + '</ul></div>' +
         '<div class="ed-box ed-improve"><h3><i class="ed-ico ed-ico-target"></i>改善してほしい点</h3>' + improve + '</div></section>';
 
       // ---- 燃費改善アドバイス ----

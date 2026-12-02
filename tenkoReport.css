@@ -151,10 +151,12 @@
 #tenko .tk-catpick .tk-rulebar-sub small { font-weight: 400; font-size: 12px; color: var(--tk-gray); margin-left: 6px; }
 #tenko .tk-catpick label.tk-checkopt { font-weight: 400; white-space: nowrap; }
 /* 表示する項目のチェックボックスは目立たせない：チェックの印は出さず、選んでいる時はグレーで塗りつぶす */
-#tenko .tk-catpick input[type="checkbox"] { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin: 0 5px 0 0;
+/* 「モービルアイを表示」も、表示する項目のチェックボックスと同じ見た目・文字の大きさにする */
+#tenko .tk-rulebar-body label.tk-me-toggle { font-size: 13px; font-weight: 400; color: #2d3a4b; padding: 0; border: 0; background: none; white-space: nowrap; }
+#tenko .tk-catpick input[type="checkbox"], #tenko .tk-me-toggle input[type="checkbox"] { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin: 0 5px 0 0;
   border: 1.5px solid #9aa4b1; border-radius: 3px; background: #fff; vertical-align: -2px; cursor: pointer; flex: 0 0 auto; }
-#tenko .tk-catpick input[type="checkbox"]:checked { background: #8a94a3; border-color: #8a94a3; }
-#tenko .tk-catpick input[type="checkbox"]:focus-visible { outline: 2px solid #c9dcf3; outline-offset: 1px; }
+#tenko .tk-catpick input[type="checkbox"]:checked, #tenko .tk-me-toggle input[type="checkbox"]:checked { background: #8a94a3; border-color: #8a94a3; }
+#tenko .tk-catpick input[type="checkbox"]:focus-visible, #tenko .tk-me-toggle input[type="checkbox"]:focus-visible { outline: 2px solid #c9dcf3; outline-offset: 1px; }
 #tenko .tk-catpick-btns { display: inline-flex; gap: 6px; margin-left: auto; }
 @media print { #tenko .tk-catpick { display: none; } }
 #tenko .tk-arrow { font-size: 12px; margin-left: 4px; }

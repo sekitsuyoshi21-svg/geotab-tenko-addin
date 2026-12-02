@@ -1696,9 +1696,6 @@
       var missing = current.diag.filter(function (d) {
         return d.ruleIds.some(function (x) { return !nameOf[x]; });
       });
-      var total = 0, known = 0;
-      current.diag.forEach(function (d) { total += d.total; known += d.known; });
-      var weakDriverId = total > 0 && known / total < 0.5;
 
       // ---- お知らせ（必要な時だけ、「判定に使うルール」欄の右側に短く表示）----
       var notes = [];
@@ -1706,14 +1703,7 @@
         notes.push('<p>⚠ <strong>「' + esc(missing.map(function (d) { return d.label; }).join('」「')) +
           '」のルールが見つかりません。</strong>左で選んでください</p>');
       }
-      if (weakDriverId) {
-        var head = '<p>⚠ <strong>ドライバー識別が不足</strong>（' + total + '件中 ' + known + '件のみ判明）';
-        notes.push(unit === 'device'
-          ? head + 'のため、車両別で表示中</p>' +
-            '<button type="button" class="tk-btn tk-primary tk-btn-sm" data-unit="driver">ドライバー別で表示</button>'
-          : head + '。車両別がおすすめです</p>' +
-            '<button type="button" class="tk-btn tk-primary tk-btn-sm" data-unit="device">車両別で表示</button>');
-      }
+      // 「ドライバー識別が不足」のお知らせは出さない（集計単位は上の「集計単位」で切り替えられるため）
       note.hidden = true;   // 以前の一覧上のお知らせ欄は使わない
       var noteHtml = notes.length ? '<div class="tk-rulebar-note">' + notes.join('') + '</div>' : '';
 

@@ -41,6 +41,9 @@
 #tenko .tk-btn.tk-primary { background: var(--tk-blue); color: #fff; border-color: var(--tk-blue); }
 #tenko .tk-btn.tk-primary:hover { background: var(--tk-navy); }
 #tenko .tk-btn:disabled { opacity: .5; cursor: default; }
+/* 「点呼一覧に戻る」：青い枠・青字・太字で目立たせる（「作成・更新」の塗りボタンよりは控えめ） */
+#tenko .tk-btn.tk-back { border: 2px solid var(--tk-blue); color: var(--tk-blue); background: #eef5fd; font-weight: 700; padding: 5px 16px; }
+#tenko .tk-btn.tk-back:hover { background: var(--tk-blue); color: #fff; }
 
 #tenko .tk-period { color: #2d3a4b; font-size: 13px; font-weight: 600; margin: 4px 2px 12px; }
 

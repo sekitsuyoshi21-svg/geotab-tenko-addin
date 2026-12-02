@@ -1983,13 +1983,15 @@
         '<p class="mr-note">合計の行の安全スコアは、期間全体の距離と警報で計算した点数です（日ごとの点数の平均ではありません）。</p></section>';
     }
 
+    // 比較する期間の呼び方（1日〜末日のちょうど1か月なら「前月の期間」）。renderMonthly で設定
+    var prevWord = '前の期間';
     // 前の期間との差（矢印）。worseUp：増えると悪い項目
     function diffHtml(cur, prev, digits, worseUp, unitText) {
-      if (cur == null || prev == null) return '<span class="mr-diff">前の期間 –</span>';
+      if (cur == null || prev == null) return '<span class="mr-diff">' + prevWord + ' –</span>';
       var d = cur - prev, eps = Math.pow(10, -(digits || 0)) / 2;
       var cls = Math.abs(d) < eps ? '' : (d > 0) === worseUp ? ' bad' : ' good';
       var arrow = Math.abs(d) < eps ? '→' : d > 0 ? '▲' : '▼';
-      return '<span class="mr-diff' + cls + '">前の期間 ' + num(prev, digits) + (unitText || '') + ' ' + arrow + '</span>';
+      return '<span class="mr-diff' + cls + '">' + prevWord + ' ' + num(prev, digits) + (unitText || '') + ' ' + arrow + '</span>';
     }
     function rate(n, km) { return km > 0 ? n / km * 100 : null; }
 
@@ -2132,13 +2134,15 @@
       var meCats = m.cats.filter(function (c) { return c.group === 'me'; });
       var title = m.fullMonth ? m.from.getFullYear() + '年' + (m.from.getMonth() + 1) + '月' : ymdJ(m.from) + '〜' + ymdJ(last);
       var now = new Date();
+      prevWord = m.fullMonth ? '前月の期間' : '前の期間';
+      var kmLabel = m.fullMonth ? (m.from.getMonth() + 1) + '月の走行距離' : '総走行距離';
 
       var h = '<article class="mr-report">' +
         '<header class="mr-head"><div><h1>点呼支援 月次レポート　' + esc(title) + (P ? '　' + esc(P.name) : '') + '</h1>' +
         (P ? '<p class="mr-who">' + (isDev ? '車両：' + esc(P.name) + '　／　乗ったドライバー：' + esc(Object.keys(P.drvs).map(function (id) { return m.userName[id] || id; }).join('、') || '不明')
           : 'ドライバー：' + esc(P.name) + '　／　乗った車両：' + esc(Object.keys(P.devs).map(function (id) { return m.devName[id] || id; }).join('、'))) + '</p>' : '') +
         '<p>期間：' + ymdJ(m.from) + '（' + WEEK[m.from.getDay()] + '）〜' + ymdJ(last) + '（' + WEEK[last.getDay()] + '）' + m.nDays + '日間' +
-        '　／　前の期間：' + md(m.prevFrom) + '〜' + md(prevLast) +
+        '　／　' + prevWord + '：' + md(m.prevFrom) + '〜' + md(prevLast) +
         '　／　グループ：' + esc(m.groupName) + '　／　集計単位：' + (isDev ? '車両' : 'ドライバー') + '</p></div>' +
         '<p class="mr-made">作成：' + ymdJ(now) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + '</p></header>';
 
@@ -2147,7 +2151,7 @@
       h += '<section class="mr-sec"><h2>サマリー</h2><div class="mr-kpis">' +
         (P ? kpi('運行日数', P.activeDays + '<small>日</small>', '<span class="mr-diff">' + m.nDays + '日間のうち</span>')
           : kpi('点呼対象', m.rows.length + (isDev ? '台' : '人'), '<span class="mr-diff">運行のべ ' + m.rows.reduce(function (a, r) { return a + r.activeDays; }, 0) + '日</span>')) +
-        kpi('総走行距離', num(F.km) + '<small>km</small>', '<span class="mr-diff">前の期間 ' + num(F.prevKm) + 'km' +
+        kpi(kmLabel, num(F.km) + '<small>km</small>', '<span class="mr-diff">' + prevWord + ' ' + num(F.prevKm) + 'km' +
           (F.prevKm > 0 ? '（' + (F.km >= F.prevKm ? '+' : '') + Math.round((F.km / F.prevKm - 1) * 100) + '%）' : '') + '</span>') +
         (m.hasScore ? kpi('安全スコア', '<b class="' + scoreCls(F.score) + '">' + (F.score == null ? '–' : F.score) + '</b><small>点</small>', diffHtml(F.score, F.prevScore, 0, false, '点')) : '') +
         mainCats.map(function (c) {
@@ -2173,7 +2177,7 @@
         mainCats.map(function (c) { return '<th>' + mrHead(c) + '<br><small>回<br>(/100km)</small></th>'; }).join('') +
         (meCats.length ? '<th>モービル<br>アイ<br><small>回</small></th>' : '') +
         '<th>休憩<br>不足<br><small>日数</small></th>' +
-        (m.hasScore ? '<th>安全<br>スコア<br><small>点<br>(前の期間)</small></th><th>' + CONFIG.score.okScore + '点<br>未満<br><small>日数</small></th>' : '') +
+        (m.hasScore ? '<th>安全<br>スコア<br><small>点<br>(' + prevWord + ')</small></th><th>' + CONFIG.score.okScore + '点<br>未満<br><small>日数</small></th>' : '') +
         (isDev ? '<th>燃費<br><small>km/L</small></th>' : '');
       var body = m.rows.map(function (r) {
         var odoDiff = r.odoStart != null && r.odoEnd != null ? r.odoEnd - r.odoStart : null;
@@ -2213,7 +2217,7 @@
           focus.map(function (r) {
             var crit = Object.keys(r.crit).sort(function (a, b) { return r.crit[b] - r.crit[a]; }).map(function (k) { return k + ' ' + r.crit[k] + '回'; }).join('・');
             return '<tr><td class="l"><b>' + esc(r.name) + '</b></td>' +
-              '<td class="l">' + (r.score == null ? '–' : '<b class="' + scoreCls(r.score) + '">' + r.score + '点</b>（前の期間 ' + (r.prevScore == null ? '–' : r.prevScore + '点') + '）') + '</td>' +
+              '<td class="l">' + (r.score == null ? '–' : '<b class="' + scoreCls(r.score) + '">' + r.score + '点</b>（' + prevWord + ' ' + (r.prevScore == null ? '–' : r.prevScore + '点') + '）') + '</td>' +
               '<td class="l mr-wrap">' + (crit || 'なし') + '</td>' +
               '<td class="l">' + (r.driveOverDays ? r.driveOverDays + '日（最長 ' + fmtDur(r.maxCont) + '）' : 'なし') + '</td></tr>';
           }).join('') + '</tbody></table>';

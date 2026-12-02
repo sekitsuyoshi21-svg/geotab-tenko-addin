@@ -246,6 +246,20 @@
 /* グラフの画面：ヒートマップダッシュボードへのボタン */
 #tenko .tk-mlink { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 12px; }
 #tenko .tk-mlink .tk-msub { margin: 0; }
+/* 推移のポップアップを全体に小さく（幅 1000→760px。グラフは幅に合わせて縮むので、グラフの文字も小さくなる） */
+#tenko .tk-modal { padding: 20px 16px; }
+#tenko .tk-modal-box { max-width: 760px; padding: 12px 16px 14px; }
+#tenko .tk-modal-head { margin-bottom: 6px; }
+#tenko .tk-modal-head h2 { font-size: 15px; }
+#tenko .tk-modal-close { font-size: 20px; }
+#tenko .tk-modal-box .tk-btn { font-size: 12px; padding: 3px 10px; height: 26px; }
+#tenko .tk-mlink { gap: 4px 10px; margin: 0 0 8px; }
+#tenko .tk-mgrid { gap: 8px; }
+#tenko .tk-mpanel { padding: 8px 10px 2px; }
+#tenko .tk-mpanel h3 { font-size: 12.5px; }
+#tenko .tk-modal-box .tk-msub { font-size: 11px; }
+#tenko .tk-modal-box .tk-mnote { font-size: 11px; }
+#tenko .tk-modal-box table { font-size: 11px; }
 #tenko .tk-chart .tk-hit { cursor: pointer; }
 #tenko .tk-chart .tk-hit:hover { fill: rgba(42, 120, 214, .08); }
 #tenko .tk-mnote { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: #8a5a00; }

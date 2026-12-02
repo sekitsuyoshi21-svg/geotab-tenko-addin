@@ -76,6 +76,8 @@
 #tenko .tk-rulebar-note { margin-left: auto; align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 420px; background: #fff8e6; border: 1px solid #f0d48a; border-radius: 8px; padding: 8px 12px; font-size: 12px; color: #1c2533; }
 #tenko .tk-rulebar-note p { margin: 0; }
 #tenko .tk-btn.tk-btn-sm { padding: 4px 12px; font-size: 13px; }
+/* CSV出力・印刷・センターの確認：「集計単位」「表示」のプルダウンと同じ大きさ（幅は JS で集計単位のプルダウンに合わせる） */
+#tenko .tk-btn.tk-btn-sel { font-size: 14px; padding: 5px 6px; line-height: normal; white-space: nowrap; color: #1c2533; text-align: center; }
 #tenko .tk-diag-note { background: #fff8e6; border: 1px solid #f0d48a; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
 #tenko .tk-diag-note p { margin: 0 0 8px; }
 #tenko .tk-diag summary { font-weight: 400; font-size: 13px; }

@@ -2564,6 +2564,20 @@
 
       $('tk-print').addEventListener('click', function () { window.print(); });
       $('tk-csv').addEventListener('click', exportCsv);
+      // CSV出力・印刷・センターの確認のボタンを、「集計単位」のプルダウンと同じ幅・高さにそろえる
+      // （文字が入りきらない時だけ、入る幅まで広げる）
+      var syncSmallBtns = function () {
+        var sel = $('tk-unit'), w = sel.offsetWidth, h = sel.offsetHeight;
+        if (!w) return;   // 画面が隠れている時は測れない
+        ['tk-csv', 'tk-print', 'tk-centers'].forEach(function (id) {
+          var b = $(id);
+          b.style.width = 'auto'; b.style.height = h + 'px';
+          b.style.width = Math.max(w, b.scrollWidth + 2) + 'px';
+        });
+      };
+      syncSmallBtns();
+      window.addEventListener('resize', syncSmallBtns);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(syncSmallBtns);
 
       $('tk-diag-body').addEventListener('click', function (ev) {
         // 表示する項目：「すべて選択」「すべて外す」
@@ -2687,6 +2701,8 @@
       },
       focus: function (freshApi, freshState) {
         api = freshApi; state = freshState;
+        // 画面が表示されてから、右下のボタンの大きさをプルダウンに合わせ直す（隠れている間は測れないため）
+        setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 0);
         loadGroups().then(load);
       },
       blur: function () { }

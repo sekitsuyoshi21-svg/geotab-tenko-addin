@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>点呼支援レポート</title>
-  <link rel="stylesheet" href="tenkoReport.css?v=20261202h">
+  <link rel="stylesheet" href="tenkoReport.css?v=20261202i">
 </head>
 <body>
 <div id="tenko">
@@ -29,6 +29,7 @@
     <label>ドライバー
       <select id="tk-fdrv" class="tk-wide"><option value="">すべてのドライバー</option></select>
     </label>
+    <button id="tk-monthly" class="tk-btn">月次レポート</button>
     <span class="tk-break"></span>
     <label>集計単位
       <select id="tk-unit">
@@ -45,10 +46,10 @@
     </label>
     <button id="tk-reload" class="tk-btn tk-primary">更新</button>
     <span class="tk-spacer"></span>
-    <button id="tk-centers" class="tk-btn" title="車両が1日の最後に止まり、翌日出発する場所（センター）を調べます">センターの確認</button>
-    <button id="tk-monthly" class="tk-btn">月次レポート</button>
-    <button id="tk-csv" class="tk-btn">CSV出力</button>
-    <button id="tk-print" class="tk-btn">印刷</button>
+    <!-- 右下の小さいボタン（幅と高さは「集計単位」のプルダウンに合わせる：tenkoReport.js の syncSmallBtns） -->
+    <button id="tk-csv" class="tk-btn tk-btn-sel">CSV出力</button>
+    <button id="tk-print" class="tk-btn tk-btn-sel">印刷</button>
+    <button id="tk-centers" class="tk-btn tk-btn-sel" title="車両が1日の最後に止まり、翌日出発する場所（センター）を調べます">センターの確認</button>
   </section>
 
   <section id="tk-diag" class="tk-rulebar" hidden>
@@ -143,6 +144,6 @@
     </div>
   </div>
 </div>
-<script src="tenkoReport.js?v=20261202h"></script>
+<script src="tenkoReport.js?v=20261202i"></script>
 </body>
 </html>

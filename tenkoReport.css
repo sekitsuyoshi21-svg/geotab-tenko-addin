@@ -245,6 +245,13 @@
 /* ルールのプルダウンと連続運転時間の欄を、すべて同じ幅にそろえる */
 #tenko .tk-rulebar-body select, #tenko .tk-drive-rule-body { width: 250px; min-width: 250px; max-width: 250px; }
 #tenko .tk-drive-rule { width: 250px; }
+/* 判定に使うルールの欄（項目ごとのプルダウン）を小さく：文字 12px・幅 190px・行の間隔を詰める */
+#tenko .tk-rulebar-row:not(.tk-catpick) { gap: 8px 14px; }
+#tenko .tk-rulebar-row:not(.tk-catpick) > label:not(.tk-checkopt):not(.tk-me-toggle),
+#tenko .tk-drive-rule-title { font-size: 12px; gap: 2px; }
+#tenko .tk-rulebar-body select, #tenko .tk-drive-rule-body { width: 190px; min-width: 190px; max-width: 190px; font-size: 12px; padding: 3px 6px; }
+#tenko .tk-drive-rule { width: 190px; gap: 2px; }
+#tenko .tk-rulebar-body .tk-rule-count { font-size: 10px; }
 
 /* ===== 月次レポート ===== */
 #tenko .tk-mr { display: none; }
@@ -371,12 +378,13 @@
 #tenko .ed-period { background: #f3f5f8; border-radius: 6px; padding: 6px 10px; font-size: 11px; white-space: nowrap; line-height: 1.55; }
 #tenko .ed-sm { font-size: 10px; color: var(--ed-sub); }
 #tenko .ed-summary { display: flex; gap: 8px; margin-top: 10px; }
-#tenko .ed-who { flex: 0 0 41%; display: flex; background: #f3f5f8; border-radius: 6px; padding: 8px 10px; }
+#tenko .ed-who { flex: 0 0 43%; display: flex; background: #f3f5f8; border-radius: 6px; padding: 8px 10px; }
 #tenko .ed-who > div { flex: 1; min-width: 0; padding: 0 8px; }
 #tenko .ed-who > div + div { border-left: 1px solid #cfd5de; }
 #tenko .ed-who span, #tenko .ed-kpis span { display: block; font-size: 10.5px; color: var(--ed-sub); }
 #tenko .ed-who strong { display: block; font-size: 19px; line-height: 1.3; margin-top: 2px; overflow-wrap: anywhere; }
 #tenko .ed-who strong.ed-org { font-size: 15px; }
+#tenko .ed-crit { margin: 3px 0 0; font-size: 10px; color: #3a4553; }
 #tenko .ed-who small { display: block; font-size: 9.5px; color: var(--ed-sub); word-break: keep-all; }
 #tenko .ed-kpis { flex: 1; display: grid; grid-template-columns: 1.2fr 1fr .8fr 1fr; border: 1px solid var(--ed-line); border-radius: 6px; }
 #tenko .ed-kpis > div { padding: 7px 8px; text-align: center; }

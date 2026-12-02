@@ -2262,6 +2262,13 @@
       });
       return items;
     }
+    // 車両番号・所属名が長い時は、1行（せいぜい2行）に収まるよう文字を小さくする（欄の幅は約40mm＝約150px）
+    function fitSize(text, max) {
+      var w = 0;
+      String(text || '').split('').forEach(function (ch) { w += /[\x20-\x7e]/.test(ch) ? 0.62 : 1; });   // 半角は全角の約0.6
+      var px = Math.max(11, Math.min(max, Math.floor(125 / Math.max(w, 1))));
+      return px < max ? ' style="font-size:' + px + 'px"' : '';
+    }
     var EDU_BADGE = { better: ['改善', 'ed-b-better'], good: ['良好', 'ed-b-good'], warn: ['注意', 'ed-b-warn'], flat: ['変化なし', 'ed-b-flat'] };
     function eduSheetHtml(m, e) {
       var E = CONFIG.edu, S = CONFIG.score, isDev = m.unit === 'device', pw = m.fullMonth ? '前月' : '前期間';
@@ -2286,9 +2293,9 @@
         var z = Math.abs(v) < Math.pow(10, -(d || 0)) / 2;
         return '<span class="ed-delta ' + (z ? '' : v > 0 ? 'up' : 'down') + '">' + (z ? '→ ' : v > 0 ? '▲ ' : '▼ ') + signed(v, d) + (pct ? '%' : '') + '</span>';
       };
-      h += '<section class="ed-summary"><div class="ed-who"><div><span>' + (isDev ? '車両' : 'ドライバー') + '</span><strong>' + esc(e.name) + '</strong>' +
+      h += '<section class="ed-summary"><div class="ed-who"><div><span>' + (isDev ? '車両' : 'ドライバー') + '</span><strong' + fitSize(e.name, 19) + '>' + esc(e.name) + '</strong>' +
         (subNames.length ? '<small>' + (isDev ? '運転者：' : '使用車両：') + esc(subNames.slice(0, 3).join('、') + (subNames.length > 3 ? ' ほか' : '')) + '</small>' : '') + '</div>' +
-        '<div><span>所属</span><strong class="ed-org">' + esc(eduGroupNames(m, e)) + '</strong></div></div>' +
+        '<div><span>所属</span><strong class="ed-org"' + fitSize(eduGroupNames(m, e), 15) + '>' + esc(eduGroupNames(m, e)) + '</strong></div></div>' +
         '<div class="ed-kpis">' +
         '<div><span>安全運転スコア</span><strong><b class="' + scoreCls(e.score) + '">' + (e.score == null ? '–' : e.score) + '</b><small>/100</small></strong>' + delta(e.score, e.prevScore, 0) + '</div>' +
         '<div><span>走行距離</span><strong>' + num(e.km) + '<small>km</small></strong></div>' +
@@ -2310,7 +2317,12 @@
             '<td><b>' + (it.hasPrev ? val(it.prev, it) : '–') + '</b><span class="ed-sub">' + (it.hasPrev ? it.prevSub || '' : '') + '</span></td>' +
             '<td class="ed-diff' + dcls + '">' + diff + '</td>' +
             '<td>' + (b ? '<span class="ed-badge ' + b[1] + '">' + b[0] + '</span>' : '–') + '</td></tr>';
-        }).join('') + '</tbody></table></section>';
+        }).join('') + '</tbody></table>' +
+        // 安全運転スコアは、表にない警報（脇見・スマホ使用など）でも下がるため、その内訳を添える
+        (function () {
+          var ks = Object.keys(e.crit || {}).sort(function (a, b) { return e.crit[b] - e.crit[a]; });
+          return ks.length ? '<p class="ed-crit">安全運転スコアを下げた警報（当月）：' + esc(ks.map(function (k) { return k + ' ' + e.crit[k] + '回'; }).join('・')) + '</p>' : '';
+        })() + '</section>';
 
       // ---- 良かった点（伝える内容の7割。CONFIG.edu.praiseCount 件まで、良い順に挙げる） ----
       var good = [];

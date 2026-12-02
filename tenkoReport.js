@@ -1739,22 +1739,18 @@
         opts += list.filter(function (r) { return def.indexOf(r.id) < 0; }).map(function (r) {
           return '<option value="' + esc(r.id) + '"' + (d.overridden && r.id === id ? ' selected' : '') + '>' + esc(r.name) + '</option>';
         }).join('');
-        var count = d.ruleIds.length ? days + '日間 ' + d.total + '件（うちドライバー判明 ' + d.known + '件）' : 'ルール未設定';
+        // プルダウンの下の件数（8日間 ◯件・ドライバー判明）は出さない（画面をすっきりさせるため）
         return '<label>' + esc(d.label) +
-          '<select class="tk-rule tk-wide" data-key="' + d.key + '"' + (autoIds.length > 1 ? ' title="' + esc(first) + '"' : '') + '>' + opts + '</select>' +
-          '<span class="tk-rule-count' + (d.total === 0 ? ' zero' : '') + '">' + esc(count) + '</span></label>';
+          '<select class="tk-rule tk-wide" data-key="' + d.key + '"' + (autoIds.length > 1 ? ' title="' + esc(first) + '"' : '') + '>' + opts + '</select></label>';
       };
       var mainHtml = current.diag.filter(function (d) { return d.group !== 'me'; }).map(ruleLabel).join('');
       // 連続運転時間（ルールの選択は不要。走行記録から計算）
       var D = CONFIG.drive;
-      var driveRows = filteredRows().filter(function (r) { return r.drive; });
-      var driveOver = driveRows.filter(function (r) { return r.drive.exceeded; }).length;
       // 見た目はほかのルール（label＋プルダウン）とそろえる。詳しい条件はマウスを乗せると出る説明に
       mainHtml += '<div class="tk-drive-rule" title="改善基準告示：連続運転は' + (D.limitMin / 60) + '時間まで。' + (D.limitMin / 60) + '時間ごとに合計' + D.breakTotalMin +
         '分以上の休憩が必要です（1回' + D.breakUnitMin + '分以上の休憩は合算します。' + D.breakUnitMin + '分未満の停車は休憩に数えません）">' +
         '<span class="tk-drive-rule-title">連続運転時間</span>' +
-        '<span class="tk-drive-rule-body">' + (D.limitMin / 60) + '時間ごとに休憩' + D.breakTotalMin + '分以上</span>' +
-        '<span class="tk-rule-count' + (driveOver ? ' tk-drive-over' : '') + '">前日 休憩不足 ' + driveOver + '件 ／ ' + driveRows.length + '件中</span></div>';
+        '<span class="tk-drive-rule-body">' + (D.limitMin / 60) + '時間ごとに休憩' + D.breakTotalMin + '分以上</span></div>';
       var meDiag = current.diag.filter(function (d) { return d.group === 'me'; });
       var hasMe = CONFIG.categories.some(function (c) { return c.group === 'me'; });
 

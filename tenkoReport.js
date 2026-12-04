@@ -1,4 +1,4 @@
-/* 点呼支援レポート — MyGeotab Add-in
+/* ドライバー安全レポート — MyGeotab Add-in
  * 前日の運転データを本人の過去7日平均と比較し、定型コメント付きの点呼用一覧を作る。
  * ファイル名(tenkoReport.html)と geotab.addin.tenkoReport の名前は一致させること。
  */
@@ -2159,7 +2159,7 @@
       }).join('') + '</div>';
       // 点呼は運行日の翌朝に行うため、「運行日」の記録として数える
       var html = '<section class="mr-sec"><h2>点呼の確認記録</h2>' +
-        '<p class="mr-note">運行日ごとに、点呼支援レポートで「確認」にチェックした数です。<b>このパソコンのブラウザに保存した記録だけ</b>が対象です（別のパソコンで確認した分は入りません）。</p>' +
+        '<p class="mr-note">運行日ごとに、ドライバー安全レポートで「確認」にチェックした数です。<b>このパソコンのブラウザに保存した記録だけ</b>が対象です（別のパソコンで確認した分は入りません）。</p>' +
         '<p class="mr-kv">確認済　<b>' + checked + '</b> ／ ' + total + '件（' + (total ? Math.round(checked / total * 100) : 0) + '%）</p>' +
         tablesHtml;
       if (comments.length) {
@@ -2384,7 +2384,7 @@
       var kmLabel = m.fullMonth ? (m.from.getMonth() + 1) + '月の走行距離' : '総走行距離';
 
       var h = '<article class="mr-report">' +
-        '<header class="mr-head"><div><h1>点呼支援 月次レポート　' + esc(title) + (P ? '　' + esc(P.name) : '') + '</h1>' +
+        '<header class="mr-head"><div><h1>ドライバー安全 月次レポート　' + esc(title) + (P ? '　' + esc(P.name) : '') + '</h1>' +
         (P ? '<p class="mr-who">' + (isDev ? '車両：' + esc(P.name) + '　／　乗ったドライバー：' + esc(Object.keys(P.drvs).map(function (id) { return m.userName[id] || id; }).join('、') || '不明')
           : 'ドライバー：' + esc(P.name) + '　／　乗った車両：' + esc(Object.keys(P.devs).map(function (id) { return m.devName[id] || id; }).join('、'))) + '</p>' : '') +
         '<p>期間：' + ymdJ(m.from) + '（' + WEEK[m.from.getDay()] + '）〜' + ymdJ(last) + '（' + WEEK[last.getDay()] + '）' + m.nDays + '日間' +
@@ -2472,7 +2472,7 @@
 
       if (m.withNotes) h += mrNotesHtml(m);
 
-      h += '<footer class="mr-foot"><p>※' + esc(CONFIG.categories.filter(function (c) { return c.group !== 'me'; }).map(function (c) { return c.label; }).join('・')) + 'は、点呼支援レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
+      h += '<footer class="mr-foot"><p>※' + esc(CONFIG.categories.filter(function (c) { return c.group !== 'me'; }).map(function (c) { return c.label; }).join('・')) + 'は、ドライバー安全レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
         (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見：2秒以上を1回につき減点1・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
         (monthly.fleet.hasRuns ? '<p>※輸送回数：拠点（車両を夜に止めている場所。走行記録から自動で判定）を出て' + CONFIG.runs.minAwayKm + 'km以上走り、拠点に戻った回数です。その日のうちに拠点に戻らなかった配送も1回と数えます。</p>' : '') +
         '<p>※休憩不足：1日の中で連続運転が4時間を超え、合計30分以上（1回10分以上）の休憩がなかった日の数です。</p>' +
@@ -2484,7 +2484,7 @@
       if (!monthly) return;
       var old = document.title;
       var sel = $('tk-mr-who').selectedOptions[0];
-      document.title = (isEdu() ? '安全運転フィードバック_' : '点呼月次レポート_') + ymd(monthly.from) + '_' + ymd(addDays(monthly.toExcl, -1)) +
+      document.title = (isEdu() ? '安全運転フィードバック_' : 'ドライバー安全月次レポート_') + ymd(monthly.from) + '_' + ymd(addDays(monthly.toExcl, -1)) +
         ($('tk-mr-who').value && sel ? '_' + sel.textContent.replace(/[\\\/:*?"<>|\s]+/g, '') : '');
       window.print();
       setTimeout(function () { document.title = old; }, 1000);

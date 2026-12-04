@@ -450,6 +450,7 @@
 #tenko .ed-table { table-layout: fixed; }
 #tenko .ed-table td, #tenko .ed-table tbody th { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 #tenko .ed-table td b, #tenko .ed-table td .ed-sub { white-space: nowrap; }
+#tenko .ed-table tbody th { white-space: nowrap; letter-spacing: -.02em; }   /* 評価項目（シートベルト違反など）は1行に */
 #tenko .ed-table td .ed-sub { display: inline-block; margin-left: 2px; font-size: 8.5px; }
 #tenko .ed-table td.ed-diff { font-size: 10.5px; }
 #tenko .ed-table td:last-child { padding-left: 2px; padding-right: 2px; }

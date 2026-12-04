@@ -2266,7 +2266,7 @@
       // ---- ヘッダー ----
       var h = '<article class="ed-sheet">' +
         '<header class="ed-head"><div class="ed-head-l">' + (E.company ? '<div class="ed-brand">' + esc(E.company) + '</div>' : '') +
-        '<h1>ドライバー安全運転フィードバックレポート</h1><p>安全運転と燃費の状況を振り返り、次月の改善につなげます。</p></div>' +
+        '<h1>安全運転レポート</h1><p>安全運転と燃費の状況を振り返り、次月の改善につなげます。</p></div>' +
         '<div class="ed-period"><div>対象期間：</div><div>' + jDate(m.from) + ' 〜 ' + jDate(last) + '</div>' +
         '<div class="ed-sm">比較：' + pw + '（' + md(m.prevFrom) + '〜' + md(prevLast) + '）</div><div>発行日：' + jDate(now) + '</div></div></header>';
 
@@ -2293,7 +2293,7 @@
       var val = function (v, it) { return v == null ? '–' : num(v, it.digits) + ' <small>' + it.unit + '</small>'; };
       h += '<section class="ed-sec"><h2><i class="ed-ico ed-ico-bar"></i>評価結果<small>（' + pw + '比）</small></h2>' +
         // 列の幅を決めておき、表が用紙の幅より広くならないようにする（入りきらない時は補足だけ下の行に回る）
-        '<table class="ed-table"><colgroup><col style="width:15%"><col style="width:20%"><col style="width:19.5%"><col style="width:19.5%"><col style="width:16%"><col style="width:10%"></colgroup>' +
+        '<table class="ed-table"><colgroup><col style="width:17%"><col style="width:18%"><col style="width:19.5%"><col style="width:19.5%"><col style="width:16%"><col style="width:10%"></colgroup>' +
         '<thead><tr><th>評価項目</th><th>評価指標</th><th>当月実績</th><th>' + pw + '実績</th><th>増減</th><th>評価</th></tr></thead><tbody>' +
         items.map(function (it) {
           var b = EDU_BADGE[it.status];
@@ -2486,7 +2486,7 @@
       if (!monthly) return;
       var old = document.title;
       var sel = $('tk-mr-who').selectedOptions[0];
-      document.title = (isEdu() ? '安全運転フィードバック_' : 'ドライバー安全月次レポート_') + ymd(monthly.from) + '_' + ymd(addDays(monthly.toExcl, -1)) +
+      document.title = (isEdu() ? '安全運転レポート_' : 'ドライバー安全月次レポート_') + ymd(monthly.from) + '_' + ymd(addDays(monthly.toExcl, -1)) +
         ($('tk-mr-who').value && sel ? '_' + sel.textContent.replace(/[\\\/:*?"<>|\s]+/g, '') : '');
       window.print();
       setTimeout(function () { document.title = old; }, 1000);

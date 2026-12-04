@@ -446,6 +446,14 @@
 #tenko .ed-table td { padding: 3px 6px; border-bottom: 1px solid var(--ed-line); white-space: nowrap; }
 #tenko .ed-table tbody th { border-bottom: 1px solid var(--ed-line); }
 #tenko .ed-table td.ed-metric { font-size: 9.5px; color: #3a4553; white-space: normal; }
+/* 表は用紙の幅に固定。実績・増減の欄は、数値は1行のまま、補足（/100km・計◯秒）が入りきらない時だけ下に回る */
+#tenko .ed-table { table-layout: fixed; }
+#tenko .ed-table td, #tenko .ed-table tbody th { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+#tenko .ed-table td b, #tenko .ed-table td .ed-sub { white-space: nowrap; }
+#tenko .ed-table td .ed-sub { display: inline-block; margin-left: 2px; font-size: 8.5px; }
+#tenko .ed-table td.ed-diff { font-size: 10.5px; }
+#tenko .ed-table td:last-child { padding-left: 2px; padding-right: 2px; }
+#tenko .ed-badge { min-width: 0; padding: 0 6px; white-space: nowrap; }
 #tenko .ed-table td b { font-size: 12px; }
 #tenko .ed-table td b small { font-weight: 400; font-size: 10px; }
 #tenko .ed-table .ed-sub { font-size: 9px; color: var(--ed-sub); margin-left: 3px; }

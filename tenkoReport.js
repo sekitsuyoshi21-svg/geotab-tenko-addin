@@ -1608,8 +1608,27 @@
       $('tk-modal-title').textContent = lbm.main + (lbm.sub ? '（' + lbm.sub + '）' : '') + '　過去' + n + '日間の推移';
       $('tk-modal-body').innerHTML = html;
       $('tk-modal').hidden = false;
+      fitModal();
       $('tk-modal-close').focus();
     }
+
+    // ポップアップの位置：MyGeotab の上のバー（グループ選択の帯）が重なってタイトルが隠れないように、
+    // 画面の上から順に「ポップアップの背景が見えている最初の高さ」を調べ、その下から表示する
+    function fitModal() {
+      var m = $('tk-modal');
+      if (m.hidden) return;
+      m.style.paddingTop = ''; $('tk-modal-box').style.maxHeight = '';
+      var x = Math.round(window.innerWidth / 2), top = 0;
+      for (var y = 0; y < Math.min(240, window.innerHeight / 2); y += 4) {
+        var el = document.elementFromPoint(x, y);
+        if (el && m.contains(el)) { top = y; break; }
+      }
+      if (top > 0) {
+        m.style.paddingTop = (top + 12) + 'px';
+        $('tk-modal-box').style.maxHeight = 'calc(100vh - ' + (top + 28) + 'px)';
+      }
+    }
+    window.addEventListener('resize', fitModal);
 
     function closeChart() {
       $('tk-modal').hidden = true;
@@ -1720,6 +1739,7 @@
       $('tk-modal-title').textContent = 'センター（拠点）の確認' + ($('tk-group').value ? '　' + ($('tk-group').selectedOptions[0].textContent || '').replace(/^[\s　]+/, '') : '');
       $('tk-modal-body').innerHTML = html;
       $('tk-modal').hidden = false;
+      fitModal();
       $('tk-modal-close').focus();
 
       // 住所（MyGeotab の住所検索）。取れなければ緯度・経度を表示

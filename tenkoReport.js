@@ -82,8 +82,8 @@
         tailgate: { metric: '発生回数', weight: 7, title: '車間距離を十分にとりましょう。', body: '前の車との車間は「3秒以上」を目安に。急ブレーキや追突の防止になります。' },
         phone:    { metric: '運転中の操作の検知回数', weight: 10, title: '運転中はスマホを操作しないようにしましょう。', body: '通話・操作は必ず安全な場所に停車してから。運転中は手に持たないことを徹底してください。' },
         smoke:    { metric: '運転中の検知回数', weight: 8, title: '運転中の喫煙はやめましょう。', body: '喫煙は休憩中に、停車してからにしてください。' },
-        stop:     { metric: '未実施の検知回数', weight: 9, title: '一時停止無視をゼロにしましょう。', body: '交差点・建物の出入口では、標識と周囲の安全確認を徹底し、確実な一時停止を実施してください。' },
-        drive:    { label: '連続運転', metric: '4時間超の日数（休憩不足）', weight: 7, title: '4時間ごとに休憩をとりましょう。', body: '連続運転は4時間まで。4時間ごとに合計30分以上（1回10分以上）の休憩をとってください。' },
+        stop:     { metric: '未実施の検知回数', weight: 9, title: '一時停止の未実施をゼロにしましょう。', body: '交差点・建物の出入口では、標識と周囲の安全確認を徹底し、確実な一時停止を実施してください。' },
+        drive:    { label: '連続運転', metric: '{h}超の日数（休憩不足）', weight: 7, title: '{h}ごとに休憩をとりましょう。', body: '連続運転は{h}まで。{h}ごとに合計{brk}分以上（1回{unit}分以上）の休憩をとってください。' },
         me:       { label: 'モービルアイ警報', metric: '追突・車間・車線・歩行者', weight: 3, title: 'モービルアイの警報を減らしましょう。', body: '前方の車・歩行者との距離を保ち、車線の中央を走るよう意識してください。' },
         fuel:     { label: '燃費', metric: '走行距離÷燃料消費量' }
       },
@@ -115,9 +115,9 @@
       { key: 'speed', label: '速度超過',   ruleIds: ['RulePostedSpeedingId'],   hint: /速度|スピード|speed/i },
       // ここから下のカメラの警報（ruleIds が空）は、名前が「ME…」でなく hint に合うルールを自動で全部使う
       // （例：「スマホ使用」と「Cell Phone Use」があれば合算）。プルダウンで1つに決めることもできる
-      { key: 'stop',  label: '一時停止無視', ruleIds: [], hint: /一時停止|rolling\s*stop|stop\s*sign/i },
+      { key: 'stop',  label: '一時停止', ruleIds: [], hint: /一時停止|rolling\s*stop|stop\s*sign/i },
       { key: 'tailgate', label: '車間距離不足', ruleIds: [], hint: /車間|tailgat|following\s*distance|close\s*follow/i },
-      { key: 'belt',  label: 'シートベルト違反', ruleIds: ['RuleSeatbeltId'], hint: /シートベルト|seat\s*belt/i },
+      { key: 'belt',  label: 'シートベルト', ruleIds: ['RuleSeatbeltId'], hint: /シートベルト|seat\s*belt/i },
       { key: 'phone', label: 'スマホ',     ruleIds: [], hint: /スマホ|携帯|通話|phone/i },
       { key: 'smoke', label: '喫煙',       ruleIds: [], hint: /喫煙|たばこ|タバコ|煙草|smok|cigar/i },
       { key: 'idle',  label: 'アイドリング', ruleIds: ['RuleIdlingId'],       hint: /アイドリング|idl/i },
@@ -148,7 +148,7 @@
         down: '急旋回が普段より減っています。この調子で続けましょう。'
       },
       stop: {
-        up:   '一時停止無視が普段より増えています。停止線で完全に止まり、左右の安全を確認しましょう。',
+        up:   '一時停止の未実施が普段より増えています。停止線で完全に止まり、左右の安全を確認しましょう。',
         down: '一時停止の守り方が改善しています。引き続き確実に止まりましょう。'
       },
       tailgate: {
@@ -156,8 +156,8 @@
         down: '車間の取り方が改善しています。今週も継続しましょう。'
       },
       belt: {
-        up:   'シートベルト違反が普段より増えています。発進前に必ずシートベルトを着用しましょう。',
-        down: 'シートベルト違反が普段より減っています。引き続き必ず着用しましょう。'
+        up:   'シートベルト未着用が普段より増えています。発進前に必ずシートベルトを着用しましょう。',
+        down: 'シートベルト未着用が普段より減っています。引き続き必ず着用しましょう。'
       },
       phone: {
         up:   '運転中のスマホ使用が普段より増えています。運転中はスマホを操作・通話しないよう徹底しましょう。',
@@ -194,7 +194,15 @@
       breakTotalMin: 30,      // 必要な休憩の合計（分）
       breakUnitMin: 10        // 休憩として数える1回の最低時間（分）。これ未満の停車は運転の続きとみなす
     },
-    driveComment: '連続運転が4時間を超えていました（最長{max}）。4時間ごとに合計30分以上（1回10分以上）の休憩をとりましょう。',
+    // 「判定に使うルール」の「連続運転時間」で選べる基準（先頭が既定。選んだものはブラウザに保存）
+    drivePresets: [
+      { limitMin: 240, breakTotalMin: 30, breakUnitMin: 10, note: '改善基準告示' },
+      { limitMin: 180, breakTotalMin: 20, breakUnitMin: 10 },
+      { limitMin: 120, breakTotalMin: 15, breakUnitMin: 10 },
+      { limitMin: 120, breakTotalMin: 10, breakUnitMin: 10 }
+    ],
+    // {h}：連続運転の上限（例：4時間）、{brk}：休憩の合計（分）、{unit}：1回の休憩の最低（分）
+    driveComment: '連続運転が{h}を超えていました（最長{max}）。{h}ごとに合計{brk}分以上（1回{unit}分以上）の休憩をとりましょう。',
     goodComment:    '前日は注意が必要な運転の記録がありませんでした。引き続き安全運転を。',
     steadyComment:  '普段と大きな変化はありません。引き続き安全運転を。',
     noBaseComment:  '比較できる過去データがありません。今日から傾向を確認していきます。',
@@ -672,6 +680,29 @@
     var m = Math.round(min), h = Math.floor(m / 60);
     return h ? h + '時間' + (m % 60 ? (m % 60) + '分' : '') : m + '分';
   }
+  // 連続運転の基準：選んだもの（ブラウザに保存）を CONFIG.drive に入れる
+  var DRIVE_STORE_KEY = 'tenkoReport:drivePreset';
+  function setDrivePreset(i) {
+    var P = CONFIG.drivePresets[i] || CONFIG.drivePresets[0];
+    CONFIG.drive.limitMin = P.limitMin; CONFIG.drive.breakTotalMin = P.breakTotalMin; CONFIG.drive.breakUnitMin = P.breakUnitMin;
+  }
+  function drivePresetIndex() {
+    var D = CONFIG.drive;
+    for (var i = 0; i < CONFIG.drivePresets.length; i++) {
+      var P = CONFIG.drivePresets[i];
+      if (P.limitMin === D.limitMin && P.breakTotalMin === D.breakTotalMin && P.breakUnitMin === D.breakUnitMin) return i;
+    }
+    return -1;
+  }
+  (function () { var i = store.get(DRIVE_STORE_KEY); if (typeof i === 'number' && CONFIG.drivePresets[i]) setDrivePreset(i); })();
+  // 文面の {h}{brk}{unit} を、いまの基準で置き換える
+  function driveTxt(s) {
+    var D = CONFIG.drive;
+    return String(s || '').replace(/\{h\}/g, fmtDur(D.limitMin)).replace(/\{brk\}/g, D.breakTotalMin).replace(/\{unit\}/g, D.breakUnitMin);
+  }
+  function drivePresetLabel(P) {
+    return fmtDur(P.limitMin) + 'ごとに休憩' + P.breakTotalMin + '分以上';   // note はプルダウンの幅に入らないので、選択肢の説明（title）に出す
+  }
   // 前日の走行（list：{s: 開始時刻ms, e: 終了時刻ms}）から、最長の連続運転時間と休憩不足を求める
   //  ・走行と走行のあいだの停車が breakUnitMin 分以上なら休憩として合算し、合計が breakTotalMin 分になったらカウントを0に戻す
   //  ・連続運転が limitMin 分を超えたら「休憩不足」
@@ -1094,8 +1125,8 @@
     var driveOver = !!(e.drive && e.drive.exceeded);
     if (driveOver) {
       e.status = 'warn';
-      e.changes.unshift({ trend: 'up', text: '連続運転：最長 ' + fmtDur(e.drive.maxMin) + '（4時間を超えて休憩不足）' });
-      lines.unshift(CONFIG.driveComment.replace('{max}', fmtDur(e.drive.maxMin)));
+      e.changes.unshift({ trend: 'up', text: '連続運転：最長 ' + fmtDur(e.drive.maxMin) + driveTxt('（{h}を超えて休憩不足）') });
+      lines.unshift(driveTxt(CONFIG.driveComment).replace('{max}', fmtDur(e.drive.maxMin)));
     }
     if (!lines.length) lines.push(noBase ? CONFIG.noBaseComment : allZero ? CONFIG.goodComment : CONFIG.steadyComment);
     if (e.lowData && !driveOver) lines.push(CONFIG.lowDataComment);
@@ -1302,6 +1333,7 @@
     var SHOWME_STORE_KEY = 'tenkoReport:showMobileye';
     var showMe = store.get(SHOWME_STORE_KEY) !== false;
     function syncMeHeader() { $('th-me').hidden = !showMe; }
+    function syncDriveHeader() { $('th-drive').title = driveTxt('前日の最長の連続運転時間（{h}を超えたら休憩不足）'); }
 
     // 表示する項目（急ブレーキ・急加速など。モービルアイ以外）。外した項目は一覧・判定・グラフ・月次レポートに使わない。
     // このブラウザに、外した項目のキーを保存（初期値はすべて表示）
@@ -1737,10 +1769,15 @@
       // 連続運転時間（ルールの選択は不要。走行記録から計算）
       var D = CONFIG.drive;
       // 見た目はほかのルール（label＋プルダウン）とそろえる。詳しい条件はマウスを乗せると出る説明に
-      mainHtml += '<div class="tk-drive-rule" title="改善基準告示：連続運転は' + (D.limitMin / 60) + '時間まで。' + (D.limitMin / 60) + '時間ごとに合計' + D.breakTotalMin +
-        '分以上の休憩が必要です（1回' + D.breakUnitMin + '分以上の休憩は合算します。' + D.breakUnitMin + '分未満の停車は休憩に数えません）">' +
-        '<span class="tk-drive-rule-title">連続運転時間</span>' +
-        '<span class="tk-drive-rule-body">' + (D.limitMin / 60) + '時間ごとに休憩' + D.breakTotalMin + '分以上</span></div>';
+      // 基準はプルダウンで選ぶ（選んだものはこのブラウザに保存）
+      var curPi = drivePresetIndex();
+      var driveOpts = CONFIG.drivePresets.map(function (P, i) {
+        return '<option value="' + i + '"' + (i === curPi ? ' selected' : '') + (P.note ? ' title="' + esc(P.note) + '"' : '') + '>' +
+          esc(drivePresetLabel(P)) + '</option>';
+      }).join('');
+      if (curPi < 0) driveOpts = '<option value="" selected>' + esc(drivePresetLabel(D)) + '</option>' + driveOpts;
+      mainHtml += '<label title="' + esc((CONFIG.drivePresets[curPi] && CONFIG.drivePresets[curPi].note ? CONFIG.drivePresets[curPi].note + '：' : '') + driveTxt('連続運転は{h}まで。{h}ごとに合計{brk}分以上の休憩が必要です（1回{unit}分以上の休憩は合算します。{unit}分未満の停車は休憩に数えません）')) + '">連続運転時間' +
+        '<select id="tk-drive-preset" class="tk-wide">' + driveOpts + '</select></label>';
       var meDiag = current.diag.filter(function (d) { return d.group === 'me'; });
       var hasMe = CONFIG.categories.some(function (c) { return c.group === 'me'; });
 
@@ -2203,7 +2240,7 @@
       var catBy = {}; m.cats.forEach(function (c) { catBy[c.key] = c; });
       var meCats = m.cats.filter(function (c) { return c.group === 'me'; });
       E.rows.forEach(function (key) {
-        var I = E.items[key] || {}, it = { key: key, label: I.label, metric: I.metric, weight: I.weight || 0, unit: '件', digits: 0, hasPrev: hasPrev };
+        var I = E.items[key] || {}, it = { key: key, label: I.label, metric: driveTxt(I.metric), weight: I.weight || 0, unit: '件', digits: 0, hasPrev: hasPrev };
         if (key === 'fuel') {
           if (e.kpl == null && e.prevKpl == null) return;
           it.unit = 'km/L'; it.digits = 2; it.higherBetter = true; it.cur = e.kpl; it.prev = e.prevKpl; it.hasPrev = e.prevKpl != null;
@@ -2326,7 +2363,7 @@
           var drv = /^(brake|accel|corner|speed|tailgate|me)$/.test(it.key);
           good.push(it.label + 'が ' + pw + 'より ' + signed(it.pct, 0) + '% 減り、' + (drv ? '安定した運転ができています。' : 'よく意識できています。'));
         });
-      if (byKey.drive && byKey.drive.cur === 0 && e.activeDays) good.push('4時間を超える連続運転はなく、休憩をしっかりとれています。');
+      if (byKey.drive && byKey.drive.cur === 0 && e.activeDays) good.push(driveTxt('{h}を超える連続運転はなく、休憩をしっかりとれています。'));
       if (e.score != null && e.score >= S.okScore && !(e.prevScore != null && e.score > e.prevScore)) good.push('安全運転スコアは ' + e.score + '点で、良好な水準です。');
       if (fuel && fuel.status === 'flat') good.push('燃費は ' + fuel.cur.toFixed(2) + ' km/L で、' + pw + 'と同じ水準を保てています。');
       good.push(e.activeDays + '日間・' + num(e.km) + ' km の運行、お疲れさまでした。');
@@ -2338,7 +2375,7 @@
       });
       var main = cand[0], I0 = main && E.items[main.key];
       var improve = main
-        ? '<p class="ed-imp-title">' + esc(I0.title) + '</p><p>' + esc(I0.body) + '</p>'
+        ? '<p class="ed-imp-title">' + esc(driveTxt(I0.title)) + '</p><p>' + esc(driveTxt(I0.body)) + '</p>'
         : '<p class="ed-imp-title">この調子で安全運転を続けましょう。</p>';
 
       // 内容を「良かった点」7：「改善してほしい点」3 にするため、枠の幅も 7:3
@@ -2407,7 +2444,7 @@
           return kpi(esc(c.label), cc.cur + '<small>回</small><em>' + fmt1(rate(cc.cur, F.km)) + '/100km</em>', diffHtml(rate(cc.cur, F.km), rate(cc.prev, F.prevKm), 1, true, ''));
         }).join('') +
         (F.hasRuns ? kpi('輸送回数', F.runs + '<small>回</small>', '<span class="mr-diff">2回の日 ' + F.runDays2 + '・1回の日 ' + F.runDays1 + (P ? '' : '（のべ）') + '</span>') : '') +
-        kpi('休憩不足（4時間超）', F.driveOverDays + '<small>日（のべ）</small>', '') +
+        kpi(driveTxt('休憩不足（{h}超）'), F.driveOverDays + '<small>日（のべ）</small>', '') +
         (isDev ? kpi('平均燃費', (F.kpl == null ? '–' : F.kpl.toFixed(2)) + '<small>km/L</small>', '') : '') +
         '</div></section>';
 
@@ -2477,7 +2514,7 @@
       h += '<footer class="mr-foot"><p>※' + esc(CONFIG.categories.filter(function (c) { return c.group !== 'me'; }).map(function (c) { return c.label; }).join('・')) + 'は、ドライバー安全レポートの「判定に使うルール」で選んだルールの警報の回数です。/100km は走行100kmあたりの回数です。</p>' +
         (m.hasScore ? '<p>※安全スコアはヒートマップダッシュボードと同じ計算です（危険度の高い警報（脇見・スマホ・居眠り・衝突など）と速度超過で計算・脇見：2秒以上を1回につき減点1・100点満点。' + S.okScore + '点以上＝緑、' + S.lowScore + '点以上＝黄、それ未満＝赤）。</p>' : '') +
         (monthly.fleet.hasRuns ? '<p>※輸送回数：拠点（車両を夜に止めている場所。走行記録から自動で判定）を出て' + CONFIG.runs.minAwayKm + 'km以上走り、拠点に戻った回数です。その日のうちに拠点に戻らなかった配送も1回と数えます。</p>' : '') +
-        '<p>※休憩不足：1日の中で連続運転が4時間を超え、合計30分以上（1回10分以上）の休憩がなかった日の数です。</p>' +
+        '<p>' + esc(driveTxt('※休憩不足：1日の中で連続運転が{h}を超え、合計{brk}分以上（1回{unit}分以上）の休憩がなかった日の数です。')) + '</p>' +
         '<p>※数値は確認の補助です。走行条件（道路・天候・積載など）も踏まえて管理者が判断してください。</p></footer></article>';
       $('tk-mr-out').innerHTML = h;
     }
@@ -2549,6 +2586,7 @@
 
       // モービルアイの表示（チェックボックスは「判定に使うルール」のモービルアイの段にある）
       syncMeHeader();
+      syncDriveHeader();
 
       $('tk-print').addEventListener('click', function () { window.print(); });
       $('tk-csv').addEventListener('click', exportCsv);
@@ -2588,6 +2626,14 @@
           showMe = ev.target.checked;
           store.set(SHOWME_STORE_KEY, showMe);
           syncMeHeader();
+          load();
+          return;
+        }
+        if (ev.target.id === 'tk-drive-preset') {
+          if (ev.target.value === '') return;
+          setDrivePreset(+ev.target.value);
+          store.set(DRIVE_STORE_KEY, +ev.target.value);
+          syncDriveHeader();
           load();
           return;
         }

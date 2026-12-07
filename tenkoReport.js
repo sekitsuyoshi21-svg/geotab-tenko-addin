@@ -1363,6 +1363,11 @@
     // kind：std（標準ルール）／new（名前に「(New)」が付く GPS版のルール）／auto（自動で選んだルール）／custom（その他のルール）
     var NEW_RULE = /[\(（]\s*new\s*[\)）]/i;
     var SENSOR_KEYS = { brake: 1, accel: 1, corner: 1 };   // 標準ルールが加速度センサーで検知する項目
+    // 自動で選んだルール名の並べ方。Shield+ は「MEシールド＋（PDZ R_REAR BACK+PCW R_REAR BACK+…）」と短くまとめる
+    function autoNamesText(key, names) {
+      if (key !== 'shield') return names.join('＋');
+      return 'MEシールド＋（' + names.map(function (n) { return String(n).replace(/^\s*MEシールドプラス\s*/, ''); }).join('+') + '）';
+    }
     function ruleTip(key, kind, names) {
       var head = '「' + names + '」：';
       var tail = '\n※ルールを切り替えると件数の出方が変わるため、過去との比較は切り替えた日以降で見てください。';
@@ -1864,9 +1869,9 @@
         // 先頭の選択肢：標準ルール（急ブレーキ等）／自動で選んだルール（モービルアイ）
         var first = def.length
           ? '標準：' + def.map(function (x) { return nameOf[x] || x + '（見つかりません）'; }).join('、')
-          : (autoIds.length ? '自動：' + autoIds.map(function (x) { return nameOf[x] || x; }).join('＋') : '（該当するルールなし）');
+          : (autoIds.length ? '自動：' + autoNamesText(d.key, autoIds.map(function (x) { return nameOf[x] || x; })) : '（該当するルールなし）');
         var firstTip = def.length ? ruleTip(d.key, 'std', def.map(function (x) { return nameOf[x] || x; }).join('、'))
-          : autoIds.length ? ruleTip(d.key, 'auto', autoIds.map(function (x) { return nameOf[x] || x; }).join('＋')) : '';
+          : autoIds.length ? ruleTip(d.key, 'auto', autoNamesText(d.key, autoIds.map(function (x) { return nameOf[x] || x; }))) : '';
         var opts = '<option value=""' + (firstTip ? ' title="' + esc(firstTip) + '"' : '') + '>' + esc(first) + '</option>';
         if (d.overridden && !nameOf[id]) opts += '<option value="' + esc(id) + '" selected>' + esc(id) + '（見つかりません）</option>';
         var selTip = firstTip;
@@ -3037,8 +3042,8 @@
             { id: 'demo-me-hmw', name: 'ME車間警報' }, { id: 'demo-me-pcw', name: 'ME歩行者警報' },
             { id: 'demo-me-ldw-r', name: 'ME車線逸脱警報-右' }, { id: 'demo-me-ldw-l', name: 'ME車線逸脱警報-左' },
             { id: 'demo-me-tamper', name: 'MEタンパーアラート' },
-            { id: 'demo-me-shield-l', name: 'PCW L_REAR BACK' }, { id: 'demo-me-shield-r', name: 'PCW R_REAR BACK' },
-            { id: 'demo-me-pdz-l', name: 'PDZ L_REAR BACK' }, { id: 'demo-me-pdz-r', name: 'PDZ R_REAR BACK' },
+            { id: 'demo-me-shield-l', name: 'MEシールドプラス PCW L_REAR BACK' }, { id: 'demo-me-shield-r', name: 'MEシールドプラス PCW R_REAR BACK' },
+            { id: 'demo-me-pdz-l', name: 'MEシールドプラス PDZ L_REAR BACK' }, { id: 'demo-me-pdz-r', name: 'MEシールドプラス PDZ R_REAR BACK' },
             { id: 'demo-cam-distract', name: 'Distracted Driving' }, { id: 'demo-cam-phone', name: 'Cell Phone Use' },
             { id: 'RuleHarshCorneringId', name: '急ハンドル' }, { id: 'RuleSeatbeltId', name: 'シートベルト' },
             { id: 'demo-cam-stop', name: 'Rolling Stop' }, { id: 'demo-cam-tailgate', name: 'Tailgating' },

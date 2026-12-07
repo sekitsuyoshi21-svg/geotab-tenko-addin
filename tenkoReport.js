@@ -139,10 +139,16 @@
       { key: 'fcw', label: 'ME追突警報',   short: '追突',     group: 'me', ruleIds: [], hint: /追突|前方衝突|forward\s*collision|fcw/i },
       { key: 'hmw', label: 'ME車間警報',   short: '車間',     group: 'me', ruleIds: [], hint: /車間|headway|hmw/i },
       { key: 'ldw', label: 'ME車線逸脱',   short: '車線逸脱', group: 'me', ruleIds: [], hint: /車線|lane|ldw/i },
-      { key: 'pcw', label: 'ME歩行者警報', short: '歩行者',   group: 'me', ruleIds: [], hint: /歩行者|pedestrian|pcw/i }
+      { key: 'pcw', label: 'ME歩行者警報', short: '歩行者',   group: 'me', ruleIds: [], hint: /歩行者|pedestrian|pcw/i },
+      // Mobileye Shield+（車両の左右・前方の死角にいる歩行者・自転車の警報）。名前に「シールド」「Shield」を含むルールを自動で全部使う。
+      // 自動で見つからないときは、プルダウンから選べる（モービルアイのルールと、歩行者・自転車・死角などの名前のルールを出す）
+      { key: 'shield', label: 'MEシールドプラス', short: 'シールド+', group: 'me', ruleIds: [], hint: /shield|シールド/i,
+        pickHint: /shield|シールド|死角|blind|歩行者|自転車|pedestrian|cyclist|bicycle/i, pickAny: true }
     ],
-    // モービルアイのルールの見分け方（ルール名が「ME」で始まる、または Mobileye を含む）
-    meRule: /^\s*ME(?![a-z])|[Mm]obileye|モービルアイ/,
+    // モービルアイのルールの見分け方（ルール名が「ME」で始まる、または Mobileye・Shield+（シールドプラス）を含む）
+    meRule: /^\s*ME(?![a-z])|[Mm]obileye|モービルアイ|[Ss][Hh][Ii][Ee][Ll][Dd]|シールド/,
+    // Shield+ のルール（ほかのモービルアイの項目では数えない。例：「MEシールドプラス歩行者」を ME歩行者警報 にも数えないように）
+    shieldRule: /shield|シールド/i,
     comments: {
       brake: {
         up:   '急ブレーキが普段より増えています。車間距離と早めの減速を意識しましょう。',
@@ -199,6 +205,10 @@
       pcw: {
         up:   '歩行者警報が普段より増えています。交差点や生活道路では歩行者・自転車に特に注意しましょう。',
         down: '歩行者警報が普段より減っています。引き続き周囲に注意しましょう。'
+      },
+      shield: {
+        up:   'シールドプラス（死角の歩行者・自転車）の警報が普段より増えています。右左折や発進の前に、ミラーと目視で車両の周りを確認しましょう。',
+        down: 'シールドプラスの警報が普段より減っています。引き続き死角の確認を続けましょう。'
       }
     },
     // 連続運転時間（改善基準告示）：連続運転は4時間まで。4時間ごとに合計30分以上の休憩（1回おおむね10分以上なら分割可）
@@ -1447,6 +1457,8 @@
           var isMe = cfg.group === 'me';
           c.ruleIds = rulesCache.filter(function (r) {
             var n = r.name || '';
+            // Shield+ のルールは「MEシールドプラス」の項目だけで数える
+            if (isMe && cfg.key !== 'shield' && CONFIG.shieldRule.test(n)) return false;
             return CONFIG.meRule.test(n) === isMe && cfg.hint.test(n) && ruleFitsGroup(r);
           }).map(function (r) { return r.id; });
           c.auto = true;
@@ -1841,6 +1853,9 @@
           if (d.overridden && r.id === id) return true;   // 選択中のルールは常に残す
           // 各プルダウンには、その項目のキーワードに合うルールだけを出す
           // モービルアイの項目には「ME…」のルールだけ、それ以外の項目には「ME…」以外のルールだけを出す（二重に数えないように）
+          // Shield+ の項目：名前が分からないため、モービルアイのルールと、歩行者・自転車・死角などの名前のルールを出す
+          if (catCfg.pickAny) return ruleFitsGroup(r) && (CONFIG.meRule.test(r.name || '') || catCfg.pickHint.test(r.name || ''));
+          if (catCfg.group === 'me' && CONFIG.shieldRule.test(r.name || '')) return false;
           return ruleFitsGroup(r) && (catCfg.hint || RULE_HINT).test(r.name || '') &&
             CONFIG.meRule.test(r.name || '') === (catCfg.group === 'me');
         });
@@ -2872,9 +2887,9 @@
     var ruleOf = { brake: 'RuleHarshBrakingId', accel: 'RuleJackrabbitStartsId', speed: 'RulePostedSpeedingId',
       corner: 'RuleHarshCorneringId', stop: 'demo-cam-stop', tailgate: 'demo-cam-tailgate', belt: 'RuleSeatbeltId',
       smoke: 'demo-cam-smoke', idle: 'RuleIdlingId',
-      fcw: 'demo-me-fcw', hmw: 'demo-me-hmw', ldw: 'demo-me-ldw-r', pcw: 'demo-me-pcw' };
+      fcw: 'demo-me-fcw', hmw: 'demo-me-hmw', ldw: 'demo-me-ldw-r', pcw: 'demo-me-pcw', shield: 'demo-me-shield-l' };
     // 平常時の発生率（デモ）：モービルアイと、追加した項目（スマホは下の CAM で作る）
-    var ME_BASE = { fcw: 0.1, hmw: 0.4, ldw: 0.3, pcw: 0.05,
+    var ME_BASE = { fcw: 0.1, hmw: 0.4, ldw: 0.3, pcw: 0.05, shield: 0.5,
       corner: 0.4, stop: 0.2, tailgate: 0.3, belt: 0.1, smoke: 0.1, idle: 1.0 };
     // 前日だけ変える値（デモ）：山田は急旋回、田中は一時停止無視、中村はアイドリングが多い
     people[0].day.corner = 2.5; people[4].day.stop = 2.0; people[7].day.idle = 4.0;
@@ -3020,6 +3035,7 @@
             { id: 'demo-me-hmw', name: 'ME車間警報' }, { id: 'demo-me-pcw', name: 'ME歩行者警報' },
             { id: 'demo-me-ldw-r', name: 'ME車線逸脱警報-右' }, { id: 'demo-me-ldw-l', name: 'ME車線逸脱警報-左' },
             { id: 'demo-me-tamper', name: 'MEタンパーアラート' },
+            { id: 'demo-me-shield-l', name: 'MEシールドプラス 歩行者・自転車（左）' }, { id: 'demo-me-shield-r', name: 'MEシールドプラス 歩行者・自転車（右）' },
             { id: 'demo-cam-distract', name: 'Distracted Driving' }, { id: 'demo-cam-phone', name: 'Cell Phone Use' },
             { id: 'RuleHarshCorneringId', name: '急ハンドル' }, { id: 'RuleSeatbeltId', name: 'シートベルト' },
             { id: 'demo-cam-stop', name: 'Rolling Stop' }, { id: 'demo-cam-tailgate', name: 'Tailgating' },

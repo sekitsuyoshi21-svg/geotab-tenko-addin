@@ -103,7 +103,15 @@ table.me-table { border-collapse: collapse; width: 100%; min-width: 720px; }
 .me-hbar .fill { display: block; height: 100%; min-width: 2px; border-radius: 4px; }
 .me-hbar .v { text-align: right; font-weight: 700; font-size: 13px; }
 .me-svg { width: 100%; height: auto; display: block; }
-.me-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.me-hit { fill: transparent; cursor: pointer; }
+.me-hit:hover { fill: rgba(31, 58, 104, .08); }
+.me-tip { position: fixed; z-index: 1000; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .15); padding: 8px 12px; font-size: 13px; min-width: 180px; max-width: 320px; }
+.me-tip table { border-collapse: collapse; margin-top: 6px; width: 100%; }
+.me-tip td { padding: 2px 0; white-space: nowrap; }
+.me-tip td.r { text-align: right; padding-left: 14px; font-weight: 700; }
+.me-tip i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 6px; vertical-align: -1px; }
+.me-legend {display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
 .me-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; vertical-align: -1px; }
 
 /* ドライバー分析 */

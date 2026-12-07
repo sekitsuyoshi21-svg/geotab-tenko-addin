@@ -208,14 +208,18 @@
     }).join('') + '</div>';
   }
   // 縦の棒グラフ。series：[{color, values[]}] を積み上げる。labels：横軸の文字
+  // マウスを乗せると出す内訳の吹き出し用に、グラフのデータを覚えておく
+  var CHARTS = {}, chartSeq = 0;
   function vbars(labels, series, opt) {
     opt = opt || {};
+    var id = 'c' + (++chartSeq);
+    CHARTS[id] = { labels: labels, series: series, fmt: opt.fmt };
     var W = 760, H = opt.h || 220, ml = 36, mr = 8, mt = 10, mb = 28;
     var n = labels.length, totals = labels.map(function (_, i) { return series.reduce(function (a, s) { return a + (s.values[i] || 0); }, 0); });
     var max = Math.max.apply(null, totals.concat([1]));
     var step = max <= 5 ? 1 : Math.pow(10, Math.floor(Math.log10(max))) * (max / Math.pow(10, Math.floor(Math.log10(max))) > 5 ? 2 : 1);
     var top = Math.ceil(max / step) * step;
-    var bw = (W - ml - mr) / n, s = '<svg class="me-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img">';
+    var bw = (W - ml - mr) / n, s = '<svg class="me-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" data-chart="' + id + '">';
     for (var g = 0; g <= top; g += step) {
       var y = mt + (H - mt - mb) * (1 - g / top);
       s += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + y + '" y2="' + y + '" stroke="#e5e7eb"/>' +
@@ -227,13 +231,43 @@
       series.forEach(function (se) {
         var v = se.values[i] || 0; if (!v) return;
         var h = (H - mt - mb) * v / top;
-        s += '<rect x="' + (x + bw * 0.15) + '" y="' + (base - h) + '" width="' + (bw * 0.7) + '" height="' + h + '" fill="' + se.color + '"><title>' + esc(lb) + (se.name ? '・' + esc(se.name) : '') + '：' + v + '件</title></rect>';
+        s += '<rect x="' + (x + bw * 0.15) + '" y="' + (base - h) + '" width="' + (bw * 0.7) + '" height="' + h + '" fill="' + se.color + '"/>';
         base -= h;
       });
       if (i % every === 0) s += '<text x="' + (x + bw / 2) + '" y="' + (H - 10) + '" font-size="11" text-anchor="middle" fill="#6b7280">' + esc(lb) + '</text>';
     });
+    // マウスを乗せる範囲（列ごとに、上から下まで）。内訳は showTip で出す
+    labels.forEach(function (lb, i) {
+      s += '<rect class="me-hit" data-i="' + i + '" x="' + (ml + i * bw) + '" y="' + mt + '" width="' + bw + '" height="' + (H - mt - mb) + '"/>';
+    });
     return s + '</svg>';
   }
+  // 吹き出し：その列（日・時間帯・曜日）の警報の内訳
+  function tipEl() {
+    var t = $('me-tip');
+    if (!t) { t = document.createElement('div'); t.id = 'me-tip'; t.className = 'me-tip'; t.hidden = true; document.body.appendChild(t); }
+    return t;
+  }
+  function showTip(hit, ev) {
+    var svg = hit.ownerSVGElement, c = svg && CHARTS[svg.getAttribute('data-chart')]; if (!c) return;
+    var i = +hit.getAttribute('data-i'), lb = c.labels[i];
+    var rows = c.series.map(function (se) { return { name: se.name, color: se.color, v: se.values[i] || 0 }; })
+      .filter(function (r) { return r.v; }).sort(function (a, b) { return b.v - a.v; });
+    var total = rows.reduce(function (a, r) { return a + r.v; }, 0), t = tipEl();
+    t.innerHTML = '<b>' + esc(c.fmt ? c.fmt(lb, i) : lb) + '</b>　合計 ' + total + '件' +
+      (rows.length ? '<table>' + rows.map(function (r) {
+        return '<tr><td><i style="background:' + r.color + '"></i>' + esc(r.name) + '</td><td class="r">' + r.v + '件</td></tr>';
+      }).join('') + '</table>' : '<div class="me-sub">警報はありません</div>');
+    t.hidden = false;
+    var x = ev.clientX + 14, y = ev.clientY + 14, w = t.offsetWidth, h = t.offsetHeight;
+    if (x + w > window.innerWidth - 8) x = ev.clientX - w - 14;
+    if (y + h > window.innerHeight - 8) y = ev.clientY - h - 14;
+    t.style.left = Math.max(8, x) + 'px'; t.style.top = Math.max(8, y) + 'px';
+  }
+  document.addEventListener('mousemove', function (ev) {
+    var hit = ev.target && ev.target.closest ? ev.target.closest('.me-hit') : null;
+    if (hit) showTip(hit, ev); else { var t = $('me-tip'); if (t) t.hidden = true; }
+  });
   function legend(keys) {
     return '<div class="me-legend">' + keys.map(function (k) { return '<span><i style="background:' + TYPE[k].color + '"></i>' + esc(TYPE[k].label) + '</span>'; }).join('') + '</div>';
   }
@@ -313,6 +347,7 @@
     // ----- 描画 -----
     function render() {
       if (!data) return;
+      CHARTS = {};   // 前の描画のグラフのデータは捨てる
       renderChips();
       var list = evs();
       $('me-count').textContent = num(list.length) + ' 件';
@@ -466,12 +501,14 @@
       var days = dayLabels().map(md);
       html += '<div class="me-grid2">' +
         '<div class="me-box"><h2>警報の種類別</h2>' + hbars(typeRows(list), '件') + '</div>' +
-        '<div class="me-box"><h2>日別の推移</h2>' + vbars(days, dailySeries(list, keys), { maxLabels: 16 }) + legend(keys) + '</div>' +
-        '<div class="me-box"><h2>時間帯別<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys)) + legend(keys) + '</div>' +
-        '<div class="me-box"><h2>曜日別</h2>' + vbars(['月', '火', '水', '木', '金', '土', '日'], wdSeries(list, keys)) + legend(keys) + '</div>' +
+        '<div class="me-box"><h2>日別の推移</h2>' + vbars(days, dailySeries(list, keys), { maxLabels: 16, fmt: dayFmt }) + legend(keys) + '</div>' +
+        '<div class="me-box"><h2>時間帯別<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys), { fmt: hourFmt }) + legend(keys) + '</div>' +
+        '<div class="me-box"><h2>曜日別</h2>' + vbars(['月', '火', '水', '木', '金', '土', '日'], wdSeries(list, keys), { fmt: function (lb) { return lb + '曜日'; } }) + legend(keys) + '</div>' +
         '</div>';
       $('me-p-summary').innerHTML = html;
     }
+    function dayFmt(lb, i) { var d = addDays(data.from, i); return md(d) + '（' + WD[d.getDay()] + '）'; }
+    function hourFmt(lb) { return pad(+lb) + ':00〜' + pad(+lb) + ':59'; }
     function hourLabels() { var o = []; for (var h = 0; h < 24; h++) o.push(String(h)); return o; }
     function kpi(label, value, sub, cls) {
       return '<div class="me-kpi"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong>' + (sub ? '<small class="' + (cls || '') + '">' + esc(sub) + '</small>' : '') + '</div>';
@@ -551,8 +588,8 @@
         var keys = presentKeys(me);
         html += '<div class="me-grid2">' +
           '<div class="me-box"><h2>警報の種類別</h2>' + hbars(tr, '件') + '</div>' +
-          '<div class="me-box"><h2>日別の推移</h2>' + vbars(dayLabels().map(md), dailySeries(me, keys), { maxLabels: 16 }) + legend(keys) + '</div>' +
-          '<div class="me-box"><h2>時間帯別</h2>' + vbars(hourLabels(), hourSeries(me, keys)) + legend(keys) + '</div>' +
+          '<div class="me-box"><h2>日別の推移</h2>' + vbars(dayLabels().map(md), dailySeries(me, keys), { maxLabels: 16, fmt: dayFmt }) + legend(keys) + '</div>' +
+          '<div class="me-box"><h2>時間帯別</h2>' + vbars(hourLabels(), hourSeries(me, keys), { fmt: hourFmt }) + legend(keys) + '</div>' +
           '<div class="me-box"><h2>' + (by === 'device' ? 'この車両を運転したドライバー' : 'このドライバーが運転した車両') + '</h2>' + hbars(whoRows(me, by), '件') + '</div>' +
           '</div>';
       }

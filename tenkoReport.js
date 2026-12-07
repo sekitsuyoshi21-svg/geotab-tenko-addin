@@ -1348,6 +1348,31 @@
     function syncMeHeader() { $('th-me').hidden = !showMe; applyHeaderDefs(); }
     function syncDriveHeader() { applyHeaderDefs(); }
 
+    // ===== 判定に使うルールのプルダウンの説明（マウスを乗せると出る） =====
+    // kind：std（標準ルール）／new（名前に「(New)」が付く GPS版のルール）／auto（自動で選んだルール）／custom（その他のルール）
+    var NEW_RULE = /[\(（]\s*new\s*[\)）]/i;
+    var SENSOR_KEYS = { brake: 1, accel: 1, corner: 1 };   // 標準ルールが加速度センサーで検知する項目
+    function ruleTip(key, kind, names) {
+      var head = '「' + names + '」：';
+      var tail = '\n※ルールを切り替えると件数の出方が変わるため、過去との比較は切り替えた日以降で見てください。';
+      if (kind === 'std') {
+        return head + 'MyGeotab の標準ルールです。' + (SENSOR_KEYS[key]
+          ? '車載器の加速度センサーで検知します。しきい値は MyGeotab のルール設定で決まります。段差などの衝撃に反応することがあります。'
+          : '条件は MyGeotab のルール画面で確認できます。');
+      }
+      if (kind === 'new') {
+        return head + 'GPS版のルールです（名前に「(New)」が付くもの）。' + (key === 'speed'
+          ? '制限速度を20%以上超えた状態が5秒を超えると記録します（条件は変更できません）。'
+          : 'GPSの位置の動きから計算し、しきい値は車種に合わせて自動で決まります。' +
+            '段差などによる誤検知が少ない一方、軽めの操作も拾うため件数は標準より多めに出ます。') +
+          '\n※最初はオフになっています。MyGeotab のルール画面で有効にしていないと0件になります。' + tail;
+      }
+      if (kind === 'auto') {
+        return head + 'ルール名から自動で選んだルールです（いくつかある時は合計して数えます）。1つに決めたい時は、このプルダウンで選んでください。';
+      }
+      return head + 'MyGeotab で作成・追加されたルールです。条件は MyGeotab のルール画面で確認してください。' + tail;
+    }
+
     // ===== 列の見出しの定義 =====
     // 見出しにマウスを乗せると出る説明（title）と、表の下の「各項目の定義」を同じ文面で作る
     var ruleNamesByKey = {};   // 項目ごとの判定に使うルール名（renderDiag で更新）
@@ -1823,14 +1848,20 @@
         var first = def.length
           ? '標準：' + def.map(function (x) { return nameOf[x] || x + '（見つかりません）'; }).join('、')
           : (autoIds.length ? '自動：' + autoIds.map(function (x) { return nameOf[x] || x; }).join('＋') : '（該当するルールなし）');
-        var opts = '<option value="">' + esc(first) + '</option>';
+        var firstTip = def.length ? ruleTip(d.key, 'std', def.map(function (x) { return nameOf[x] || x; }).join('、'))
+          : autoIds.length ? ruleTip(d.key, 'auto', autoIds.map(function (x) { return nameOf[x] || x; }).join('＋')) : '';
+        var opts = '<option value=""' + (firstTip ? ' title="' + esc(firstTip) + '"' : '') + '>' + esc(first) + '</option>';
         if (d.overridden && !nameOf[id]) opts += '<option value="' + esc(id) + '" selected>' + esc(id) + '（見つかりません）</option>';
+        var selTip = firstTip;
         opts += list.filter(function (r) { return def.indexOf(r.id) < 0; }).map(function (r) {
-          return '<option value="' + esc(r.id) + '"' + (d.overridden && r.id === id ? ' selected' : '') + '>' + esc(r.name) + '</option>';
+          var tip = ruleTip(d.key, NEW_RULE.test(r.name || '') ? 'new' : 'custom', r.name);
+          if (d.overridden && r.id === id) selTip = tip;
+          return '<option value="' + esc(r.id) + '"' + (d.overridden && r.id === id ? ' selected' : '') + ' title="' + esc(tip) + '">' + esc(r.name) + '</option>';
         }).join('');
         // プルダウンの下の件数（8日間 ◯件・ドライバー判明）は出さない（画面をすっきりさせるため）
+        // マウスを乗せると、いま選んでいるルールの説明が出る（選択肢ごとの説明は、対応するブラウザーなら一覧を開いた時に出る）
         return '<label>' + esc(d.label) +
-          '<select class="tk-rule tk-wide" data-key="' + d.key + '"' + (autoIds.length > 1 ? ' title="' + esc(first) + '"' : '') + '>' + opts + '</select></label>';
+          '<select class="tk-rule tk-wide" data-key="' + d.key + '"' + (selTip ? ' title="' + esc(selTip) + '"' : '') + '>' + opts + '</select></label>';
       };
       // 列の見出しの定義に出す、項目ごとのルール名
       ruleNamesByKey = {};

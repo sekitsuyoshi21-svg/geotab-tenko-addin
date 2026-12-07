@@ -1,0 +1,708 @@
+/* モービルアイ警報レポート — MyGeotab Add-in
+ * MyGeotab のモービルアイ（ME）のルールの警報（例外イベント）を、一覧・サマリー・ランキング・ドライバー分析で見る。
+ * シールドプラス（Shield+）の警報（PCW / PDZ の L_REAR・R_REAR）も含める。
+ * ルールの見分け方はドライバー安全レポート（tenkoReport.js）と同じ。
+ * ファイル名(mobileyeReport.html)と geotab.addin.mobileyeReport の名前は一致させること。
+ */
+(function () {
+  'use strict';
+
+  window.geotab = window.geotab || {};
+  geotab.addin = geotab.addin || {};
+
+  var VERSION = '1.0.0';
+
+  // ===== 警報の種類 =========================================================
+  // モービルアイのルール：名前が「ME」で始まる、Mobileye・モービルアイを含む、またはシールドプラスのルール
+  var ME_RULE = /^\s*ME(?![a-z])|[Mm]obileye|モービルアイ|[Ss][Hh][Ii][Ee][Ll][Dd]|シールド|(?:PCW|PDZ)[\s_-]*[LR]_?(?:REAR|FRONT)|[LR]_(?:REAR|FRONT)/;
+  var SHIELD_RULE = /shield|シールド|(?:PCW|PDZ)[\s_-]*[LR]_?(?:REAR|FRONT)|[LR]_(?:REAR|FRONT)/i;
+  // 機器の状態を表すルール（運転の警報ではないので数えない）
+  var SKIP_RULE = /タンパー|tamper|改ざん|エラー|error|メンテナンス|maintenance|フェイルセーフ|fail\s*safe|接続/i;
+
+  // group：me＝モービルアイ、shield＝シールドプラス。color はグラフ・タグの色
+  var TYPES = [
+    { key: 'fcw',    label: '追突警報',          group: 'me', color: '#c62828' },
+    { key: 'ufcw',   label: '低速時追突警報',    group: 'me', color: '#ef6c00' },
+    { key: 'hmw',    label: '車間警報',          group: 'me', color: '#d4a017' },
+    { key: 'ldwL',   label: '左車線逸脱警報',    group: 'me', color: '#1565c0' },
+    { key: 'ldwR',   label: '右車線逸脱警報',    group: 'me', color: '#42a5f5' },
+    { key: 'ldw',    label: '車線逸脱警報',      group: 'me', color: '#1e88e5' },
+    { key: 'pcw',    label: '歩行者警報',        group: 'me', color: '#7b1fa2' },
+    { key: 'shPcwL', label: 'シールド+ PCW 左後方', group: 'shield', color: '#00796b' },
+    { key: 'shPcwR', label: 'シールド+ PCW 右後方', group: 'shield', color: '#26a69a' },
+    { key: 'shPdzL', label: 'シールド+ PDZ 左後方', group: 'shield', color: '#2e7d32' },
+    { key: 'shPdzR', label: 'シールド+ PDZ 右後方', group: 'shield', color: '#7cb342' },
+    { key: 'shOther', label: 'シールド+ その他',   group: 'shield', color: '#558b2f' },
+    { key: 'other',  label: 'その他のME警報',    group: 'me', color: '#757575' }
+  ];
+  var TYPE = {}; TYPES.forEach(function (t) { TYPE[t.key] = t; });
+  var GROUP_LABEL = { me: 'モービルアイ', shield: 'シールドプラス' };
+
+  // 改善事項（その種類の警報が多い時に出す文）
+  var ADVICE = {
+    fcw:    '追突警報が多い：前の車との距離を十分にとり、早めのブレーキを心がける',
+    ufcw:   '低速時追突警報が多い：渋滞や発進のときの前方確認を徹底し、わき見をしない',
+    hmw:    '車間警報が多い：車間時間2秒以上を目安に、前の車との車間をとる',
+    ldwL:   '左側への車線逸脱が多い：視線の配分とレーン維持、疲れ・眠気がないかを確認',
+    ldwR:   '右側への車線逸脱が多い：視線の配分とレーン維持、疲れ・眠気がないかを確認',
+    ldw:    '車線逸脱が多い：視線の配分とレーン維持、疲れ・眠気がないかを確認',
+    pcw:    '歩行者警報が多い：交差点や生活道路では速度を落とし、歩行者・自転車に注意',
+    shPcwL: 'シールド+（左後方の歩行者・自転車との衝突警告）が多い：左折時の巻き込み確認（ミラー・目視）を徹底',
+    shPcwR: 'シールド+（右後方の歩行者・自転車との衝突警告）が多い：右折・車線変更時の後方確認を徹底',
+    shPdzL: 'シールド+（左後方の危険ゾーン）が多い：発進・左折前に車両の左側の歩行者・自転車を確認',
+    shPdzR: 'シールド+（右後方の危険ゾーン）が多い：発進・右折前に車両の右側の歩行者・自転車を確認',
+    shOther: 'シールド+の警報が多い：発進・右左折前に車両の周りを確認',
+    other:  'モービルアイの警報が多い：警報の内容を確認し、運転を振り返る'
+  };
+
+  // ルール名から警報の種類を決める（ME のルールでなければ null）
+  function typeOfRule(rule) {
+    var n = (rule && rule.name) || '';
+    if (!ME_RULE.test(n) || SKIP_RULE.test(n)) return null;
+    if (SHIELD_RULE.test(n)) {
+      var dz = /PDZ|(^|[^A-Z])DZ|危険ゾーン|danger/i.test(n);
+      var fcw = /PCW|FCW|衝突/i.test(n);
+      var left = /(^|[^A-Z])L_|左|left/i.test(n), right = /(^|[^A-Z])R_|右|right/i.test(n);
+      if (dz && left) return 'shPdzL';
+      if (dz && right) return 'shPdzR';
+      if (fcw && left) return 'shPcwL';
+      if (fcw && right) return 'shPcwR';
+      return 'shOther';
+    }
+    if (/低速|urban/i.test(n)) return 'ufcw';
+    if (/追突|前方衝突|forward\s*collision|fcw/i.test(n)) return 'fcw';
+    if (/車間|headway|hmw/i.test(n)) return 'hmw';
+    if (/車線|lane|ldw/i.test(n)) return /左|left/i.test(n) ? 'ldwL' : /右|right/i.test(n) ? 'ldwR' : 'ldw';
+    if (/歩行者|pedestrian|pcw/i.test(n)) return 'pcw';
+    return 'other';
+  }
+
+  var UNKNOWN_DRIVER = { UnknownDriverId: 1, NoDriverId: 1 };
+  var UNKNOWN_KEY = '_unknown';
+  var LIVE_MS = 5 * 60 * 1000;   // 期間に今日を含む時、5分ごとに読み込み直す
+  var LIST_PAGE = 200;
+
+  // ===== ユーティリティ =====================================================
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function md(d) { return (d.getMonth() + 1) + '/' + d.getDate(); }
+  function parseYmd(s) { var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function today() { var d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  function idOf(x) { return !x ? null : (typeof x === 'string' ? x : x.id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function $(id) { return document.getElementById(id); }
+  function num(n) { return Math.round(n).toLocaleString(); }
+  function f1(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+  function f2(n) { return (Math.round(n * 100) / 100).toFixed(2); }
+  function dt(t) { var d = new Date(t); return d.getFullYear() + '/' + pad(d.getMonth() + 1) + '/' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+  function hms(d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+  var WD = ['日', '月', '火', '水', '木', '金', '土'];
+
+  var store = {
+    get: function (k) { try { return JSON.parse(localStorage.getItem('meReport:' + k)); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem('meReport:' + k, JSON.stringify(v)); } catch (e) { /* 保存できなくても動作は続ける */ } }
+  };
+
+  function multiCall(api, calls) {
+    return new Promise(function (resolve, reject) { api.multiCall(calls, resolve, reject); });
+  }
+  // 呼び出しが多い時は分けて送る
+  function multiChunk(api, calls, size) {
+    size = size || 100;
+    var out = [], i = 0;
+    function next() {
+      if (i >= calls.length) return Promise.resolve(out);
+      var part = calls.slice(i, i + size); i += size;
+      return multiCall(api, part).then(function (r) { out = out.concat(r); return next(); });
+    }
+    return next();
+  }
+
+  // ドライバーの表示名（漢字の名前は「名」欄に姓が入っていることが多いので firstName lastName の順。ドライバー安全レポートと同じ）
+  var CJK = /[぀-ヿ㐀-鿿豈-﫿]/;
+  function displayName(u) {
+    var first = (u.firstName || '').trim(), last = (u.lastName || '').trim();
+    var parts = CJK.test(first + last) ? [first, last] : [last, first];
+    return parts.filter(Boolean).join(' ') || u.name || u.id;
+  }
+
+  // ===== データの読み込み ===================================================
+  // 期間 [from, to+1日) と、同じ長さの前の期間の警報・走行を読み込む
+  function loadData(api, state, from, to) {
+    var end = addDays(to, 1);
+    var days = Math.round((end - from) / 86400000);
+    var prevFrom = addDays(from, -days);
+    var groups = state && typeof state.getGroupFilter === 'function' ? state.getGroupFilter() : null;
+    var devSearch = groups && groups.length ? { groups: groups } : {};
+    return multiCall(api, [
+      ['Get', { typeName: 'Rule' }],
+      ['Get', { typeName: 'Device', search: devSearch }],
+      ['Get', { typeName: 'User', search: { isDriver: true } }],
+      ['Get', { typeName: 'Trip', search: { fromDate: prevFrom.toISOString(), toDate: end.toISOString() } }]
+    ]).then(function (r) {
+      var rules = (r[0] || []).map(function (x) { return { id: x.id, name: x.name, type: typeOfRule(x) }; }).filter(function (x) { return x.type; });
+      var calls = rules.map(function (x) {
+        return ['Get', { typeName: 'ExceptionEvent', search: { fromDate: prevFrom.toISOString(), toDate: end.toISOString(), ruleSearch: { id: x.id } } }];
+      });
+      return multiChunk(api, calls).then(function (evs) {
+        return { rules: rules, allRules: r[0] || [], devices: r[1] || [], users: r[2] || [], trips: r[3] || [], evByRule: evs,
+          from: from, end: end, prevFrom: prevFrom, days: days };
+      });
+    });
+  }
+
+  // 読み込んだデータを、車両・ドライバー・種類ごとに使える形にする
+  function build(raw) {
+    var devName = {}, allowed = {}, drvName = {};
+    raw.devices.forEach(function (d) { allowed[d.id] = 1; devName[d.id] = d.name || d.id; });
+    raw.users.forEach(function (u) { drvName[u.id] = displayName(u); });
+    var tFrom = raw.from.getTime(), tEnd = raw.end.getTime(), tPrev = raw.prevFrom.getTime();
+
+    var tripsByDev = {}, km = { cur: { dev: {}, drv: {}, all: 0 }, prev: { dev: {}, drv: {}, all: 0 } };
+    raw.trips.forEach(function (t) {
+      var dev = idOf(t.device); if (!allowed[dev]) return;
+      var s = new Date(t.start).getTime(), e = new Date(t.stop || t.start).getTime();
+      var drv = idOf(t.driver); if (!drv || UNKNOWN_DRIVER[drv]) drv = null;
+      (tripsByDev[dev] = tripsByDev[dev] || []).push({ s: s, e: e, drv: drv });
+      if (s < tPrev || s >= tEnd) return;
+      var slot = s >= tFrom ? km.cur : km.prev, d = t.distance || 0, dk = drv || UNKNOWN_KEY;
+      slot.all += d; slot.dev[dev] = (slot.dev[dev] || 0) + d; slot.drv[dk] = (slot.drv[dk] || 0) + d;
+    });
+    function driverAt(dev, t) {
+      var list = tripsByDev[dev] || [];
+      for (var i = 0; i < list.length; i++) if (t >= list[i].s - 60000 && t <= list[i].e + 60000) return list[i].drv;
+      return null;
+    }
+
+    var events = [], prevEvents = [];
+    raw.rules.forEach(function (rule, i) {
+      (raw.evByRule[i] || []).forEach(function (x) {
+        var dev = idOf(x.device); if (!allowed[dev]) return;
+        var t = new Date(x.activeFrom).getTime(); if (t < tPrev || t >= tEnd) return;
+        var drv = idOf(x.driver); if (!drv || UNKNOWN_DRIVER[drv]) drv = driverAt(dev, t);
+        var end = x.activeTo ? new Date(x.activeTo).getTime() : NaN;
+        var sec = (end - t) / 1000;
+        var e = { id: x.id, t: t, dev: dev, drv: drv || UNKNOWN_KEY, type: rule.type, rule: rule.name,
+          sec: isFinite(sec) && sec > 0 && sec < 86400 ? sec : null };
+        (t >= tFrom ? events : prevEvents).push(e);
+      });
+    });
+    events.sort(function (a, b) { return b.t - a.t; });
+    return { events: events, prevEvents: prevEvents, km: km, devName: devName, drvName: drvName, rules: raw.rules, allRules: raw.allRules,
+      from: raw.from, end: raw.end, days: raw.days, deviceCount: raw.devices.length };
+  }
+
+  // ===== グラフ（SVG・HTML） ================================================
+  function hbars(rows, unit) {
+    var max = Math.max.apply(null, rows.map(function (r) { return r.v; }).concat([1]));
+    if (!rows.length) return '<div class="me-empty">データがありません</div>';
+    return '<div class="me-hbar">' + rows.map(function (r) {
+      return '<span class="lbl" title="' + esc(r.label) + '">' + esc(r.label) + '</span>' +
+        '<span class="track"><span class="fill" style="width:' + (r.v / max * 100) + '%;background:' + r.color + '"></span></span>' +
+        '<span class="v">' + num(r.v) + (unit || '') + '</span>';
+    }).join('') + '</div>';
+  }
+  // 縦の棒グラフ。series：[{color, values[]}] を積み上げる。labels：横軸の文字
+  function vbars(labels, series, opt) {
+    opt = opt || {};
+    var W = 760, H = opt.h || 220, ml = 36, mr = 8, mt = 10, mb = 28;
+    var n = labels.length, totals = labels.map(function (_, i) { return series.reduce(function (a, s) { return a + (s.values[i] || 0); }, 0); });
+    var max = Math.max.apply(null, totals.concat([1]));
+    var step = max <= 5 ? 1 : Math.pow(10, Math.floor(Math.log10(max))) * (max / Math.pow(10, Math.floor(Math.log10(max))) > 5 ? 2 : 1);
+    var top = Math.ceil(max / step) * step;
+    var bw = (W - ml - mr) / n, s = '<svg class="me-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img">';
+    for (var g = 0; g <= top; g += step) {
+      var y = mt + (H - mt - mb) * (1 - g / top);
+      s += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + y + '" y2="' + y + '" stroke="#e5e7eb"/>' +
+        '<text x="' + (ml - 6) + '" y="' + (y + 4) + '" font-size="11" text-anchor="end" fill="#6b7280">' + g + '</text>';
+    }
+    var every = Math.ceil(n / (opt.maxLabels || 31));
+    labels.forEach(function (lb, i) {
+      var x = ml + i * bw, base = H - mb;
+      series.forEach(function (se) {
+        var v = se.values[i] || 0; if (!v) return;
+        var h = (H - mt - mb) * v / top;
+        s += '<rect x="' + (x + bw * 0.15) + '" y="' + (base - h) + '" width="' + (bw * 0.7) + '" height="' + h + '" fill="' + se.color + '"><title>' + esc(lb) + (se.name ? '・' + esc(se.name) : '') + '：' + v + '件</title></rect>';
+        base -= h;
+      });
+      if (i % every === 0) s += '<text x="' + (x + bw / 2) + '" y="' + (H - 10) + '" font-size="11" text-anchor="middle" fill="#6b7280">' + esc(lb) + '</text>';
+    });
+    return s + '</svg>';
+  }
+  function legend(keys) {
+    return '<div class="me-legend">' + keys.map(function (k) { return '<span><i style="background:' + TYPE[k].color + '"></i>' + esc(TYPE[k].label) + '</span>'; }).join('') + '</div>';
+  }
+
+  // ===== アプリ本体 =========================================================
+  function createApp() {
+    var api, state, data = null, loading = false, liveTimer = null;
+    var view = {
+      tab: store.get('tab') || 'list',
+      types: store.get('types') || [],        // 選んだ種類（空＝すべて）
+      by: store.get('by') || 'driver',        // ランキング・ドライバー分析：driver / device
+      who: null, q: '', shown: LIST_PAGE
+    };
+
+    function msg(text, err) { var m = $('me-msg'); m.hidden = !text; m.textContent = text || ''; m.className = 'me-msg' + (err ? ' err' : ''); }
+    function range() {
+      var from = $('me-from').value ? parseYmd($('me-from').value) : addDays(today(), -7);
+      var to = $('me-to').value ? parseYmd($('me-to').value) : today();
+      if (to < from) { var x = from; from = to; to = x; }
+      return { from: from, to: to };
+    }
+    function setPreset(days) {
+      $('me-to').value = ymd(today());
+      $('me-from').value = ymd(addDays(today(), -days));
+      store.set('days', days);
+      markPresets(); load();
+    }
+    function markPresets() {
+      var r = range(), isToday = ymd(r.to) === ymd(today()), days = Math.round((r.to - r.from) / 86400000);
+      Array.prototype.forEach.call(document.querySelectorAll('.me-chip[data-days]'), function (b) {
+        b.classList.toggle('on', isToday && +b.dataset.days === days);
+      });
+    }
+
+    function load() {
+      if (!api || loading) return;
+      loading = true;
+      var r = range();
+      msg('読み込み中…');
+      loadData(api, state, r.from, r.to).then(function (raw) {
+        data = build(raw);
+        loading = false;
+        msg(data.rules.length ? '' : 'モービルアイのルールが見つかりません。MyGeotab のルール画面で「ME…」のルールがあるか確認してください。', !data.rules.length);
+        $('me-updated').textContent = '更新 ' + hms(new Date());
+        setLive();
+        view.shown = LIST_PAGE;
+        render();
+      }).catch(function (e) {
+        loading = false;
+        msg('データを読み込めませんでした：' + (e && e.message ? e.message : e), true);
+      });
+    }
+    function setLive() {
+      var r = range(), live = ymd(r.to) >= ymd(today());
+      $('me-live').classList.toggle('on', live);
+      $('me-live').textContent = live ? 'Live' : '期間指定';
+      $('me-live').title = live ? '期間に今日を含むため、5分ごとに自動で読み込み直します' : '過去の期間のため、自動では読み込み直しません';
+      $('me-live-dot').classList.toggle('on', live);
+      clearInterval(liveTimer);
+      if (live) liveTimer = setInterval(function () { if (!document.hidden) load(); }, LIVE_MS);
+    }
+
+    // ----- 絞り込み -----
+    function typeOn(k) { return !view.types.length || view.types.indexOf(k) >= 0; }
+    function evs(list) { return (list || data.events).filter(function (e) { return typeOn(e.type); }); }
+    function usedTypes() {
+      var seen = {}; data.rules.forEach(function (r) { seen[r.type] = 1; });
+      data.events.forEach(function (e) { seen[e.type] = 1; });
+      return TYPES.filter(function (t) { return seen[t.key]; }).map(function (t) { return t.key; });
+    }
+    function nameOf(by, id) {
+      if (by === 'device') return data.devName[id] || id;
+      return id === UNKNOWN_KEY ? 'ドライバー不明' : (data.drvName[id] || id);
+    }
+    function keyOfEv(by, e) { return by === 'device' ? e.dev : e.drv; }
+
+    // ----- 描画 -----
+    function render() {
+      if (!data) return;
+      renderChips();
+      var list = evs();
+      $('me-count').textContent = num(list.length) + ' 件';
+      $('me-tab-n').textContent = '(' + num(list.length) + ')';
+      Array.prototype.forEach.call(document.querySelectorAll('.me-tab'), function (b) { b.classList.toggle('on', b.dataset.tab === view.tab); });
+      ['list', 'summary', 'rank', 'driver'].forEach(function (k) { $('me-p-' + k).hidden = k !== view.tab; });
+      if (view.tab === 'list') renderList(list);
+      else if (view.tab === 'summary') renderSummary(list);
+      else if (view.tab === 'rank') renderRank(list);
+      else renderDriver(list);
+      renderRules();
+    }
+
+    function renderChips() {
+      var cnt = {}; data.events.forEach(function (e) { cnt[e.type] = (cnt[e.type] || 0) + 1; });
+      var keys = usedTypes(), html = '', lastGroup = null;
+      keys.forEach(function (k) {
+        var t = TYPE[k];
+        if (t.group !== lastGroup) {
+          if (lastGroup) html += '<span class="me-sep"></span>';
+          html += '<span class="me-group-label">' + GROUP_LABEL[t.group] + '</span>';
+          lastGroup = t.group;
+        }
+        var on = view.types.indexOf(k) >= 0, off = view.types.length && !on;
+        html += '<button type="button" class="me-chip me-type-chip' + (on ? ' on' : '') + (off ? ' off' : '') + '" data-type="' + k + '">' +
+          '<i style="background:' + t.color + '"></i>' + esc(t.label) + ' <span class="n">' + (cnt[k] || 0) + '</span></button>';
+      });
+      $('me-type-chips').innerHTML = html || '<span class="me-sub">モービルアイのルールがありません</span>';
+      $('me-type-all').hidden = !view.types.length;
+    }
+
+    // 警報一覧
+    function renderList(list) {
+      var q = view.q.trim().toLowerCase();
+      var rows = q ? list.filter(function (e) {
+        return (nameOf('driver', e.drv) + ' ' + nameOf('device', e.dev) + ' ' + TYPE[e.type].label + ' ' + e.rule).toLowerCase().indexOf(q) >= 0;
+      }) : list;
+      var shown = rows.slice(0, view.shown);
+      var html = '<div class="me-tools"><input type="search" id="me-q" placeholder="ドライバー・車両・警報で絞り込み" value="' + esc(view.q) + '">' +
+        '<span class="me-sub">' + num(rows.length) + '件' + (rows.length > shown.length ? '（先頭 ' + num(shown.length) + '件を表示）' : '') + '</span>' +
+        '<span class="me-spacer"></span><button type="button" class="me-btn" id="me-csv">CSV出力</button></div>';
+      if (!rows.length) { $('me-p-list').innerHTML = html + '<div class="me-box me-empty">この期間・条件の警報はありません</div>'; bindListTools(); return; }
+      html += '<div class="me-tablewrap"><table class="me-table"><thead><tr><th>日時</th><th>警報</th><th>ドライバー</th><th>車両</th><th class="r">継続時間</th><th>ルール名</th><th>場所</th></tr></thead><tbody>' +
+        shown.map(function (e) {
+          var t = TYPE[e.type];
+          return '<tr><td>' + dt(e.t) + ' <span class="me-sub">(' + WD[new Date(e.t).getDay()] + ')</span></td>' +
+            '<td><span class="me-tag" style="background:' + t.color + '">' + esc(t.label) + '</span></td>' +
+            '<td>' + esc(nameOf('driver', e.drv)) + '</td><td>' + esc(nameOf('device', e.dev)) + '</td>' +
+            '<td class="r">' + (e.sec != null ? f1(e.sec) + '秒' : '<span class="me-sub">–</span>') + '</td>' +
+            '<td class="me-sub">' + esc(e.rule) + '</td>' +
+            '<td><button type="button" class="me-maplink" data-ev="' + esc(e.id) + '" title="警報の時刻の位置を調べて、Googleマップで開きます">地図</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+      if (rows.length > shown.length) html += '<button type="button" class="me-btn me-more" id="me-more">さらに ' + Math.min(LIST_PAGE, rows.length - shown.length) + '件を表示</button>';
+      $('me-p-list').innerHTML = html;
+      bindListTools(rows);
+    }
+    function bindListTools(rows) {
+      var q = $('me-q');
+      q.addEventListener('input', function () { view.q = q.value; view.shown = LIST_PAGE; var pos = q.selectionStart; render(); var q2 = $('me-q'); q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (e) { /* 無視 */ } });
+      var more = $('me-more'); if (more) more.addEventListener('click', function () { view.shown += LIST_PAGE; render(); });
+      $('me-csv').addEventListener('click', function () { exportCsv(rows || []); });
+    }
+    function exportCsv(rows) {
+      var head = ['日時', '曜日', '警報', 'グループ', 'ドライバー', '車両', '継続時間（秒）', 'ルール名'];
+      var lines = [head].concat(rows.map(function (e) {
+        var t = TYPE[e.type];
+        return [dt(e.t), WD[new Date(e.t).getDay()], t.label, GROUP_LABEL[t.group], nameOf('driver', e.drv), nameOf('device', e.dev), e.sec != null ? f1(e.sec) : '', e.rule];
+      })).map(function (r) { return r.map(function (c) { c = String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); });
+      var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' });
+      var a = document.createElement('a'), r = range();
+      a.href = URL.createObjectURL(blob);
+      a.download = 'モービルアイ警報_' + ymd(r.from) + '_' + ymd(r.to) + '.csv';
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    // 警報の時刻の位置（前後30秒の位置記録）を調べて地図を開く
+    function openMap(evId, btn) {
+      var e = data.events.filter(function (x) { return x.id === evId; })[0]; if (!e) return;
+      var w = window.open('', '_blank');
+      btn.disabled = true; btn.textContent = '検索中…';
+      multiCall(api, [['Get', { typeName: 'LogRecord', search: { deviceSearch: { id: e.dev },
+        fromDate: new Date(e.t - 30000).toISOString(), toDate: new Date(e.t + 30000).toISOString() } }]]).then(function (r) {
+        var list = (r[0] || []).filter(function (p) { return p.latitude && p.longitude; });
+        btn.disabled = false; btn.textContent = '地図';
+        if (!list.length) { if (w) w.close(); alert('この警報の前後30秒の位置記録が見つかりませんでした。'); return; }
+        list.sort(function (a, b) { return Math.abs(new Date(a.dateTime) - e.t) - Math.abs(new Date(b.dateTime) - e.t); });
+        var p = list[0], url = 'https://www.google.com/maps?q=' + p.latitude + ',' + p.longitude;
+        if (w) w.location.href = url; else window.open(url, '_blank');
+      }).catch(function () { btn.disabled = false; btn.textContent = '地図'; if (w) w.close(); alert('位置を取得できませんでした。'); });
+    }
+
+    // 集計の共通部品
+    function countBy(list, fn) { var c = {}; list.forEach(function (e) { var k = fn(e); c[k] = (c[k] || 0) + 1; }); return c; }
+    function dayLabels() {
+      var out = []; for (var i = 0; i < data.days; i++) out.push(addDays(data.from, i)); return out;
+    }
+    function dailySeries(list, keys) {
+      var days = dayLabels(), idx = {}; days.forEach(function (d, i) { idx[ymd(d)] = i; });
+      return keys.map(function (k) {
+        var v = days.map(function () { return 0; });
+        list.forEach(function (e) { if (e.type === k) { var i = idx[ymd(new Date(e.t))]; if (i != null) v[i]++; } });
+        return { color: TYPE[k].color, name: TYPE[k].label, values: v };
+      });
+    }
+    function hourSeries(list, keys) {
+      return keys.map(function (k) {
+        var v = []; for (var h = 0; h < 24; h++) v.push(0);
+        list.forEach(function (e) { if (e.type === k) v[new Date(e.t).getHours()]++; });
+        return { color: TYPE[k].color, name: TYPE[k].label, values: v };
+      });
+    }
+    function wdSeries(list, keys) {
+      return keys.map(function (k) {
+        var v = [0, 0, 0, 0, 0, 0, 0];
+        list.forEach(function (e) { if (e.type === k) v[(new Date(e.t).getDay() + 6) % 7]++; });   // 月曜始まり
+        return { color: TYPE[k].color, name: TYPE[k].label, values: v };
+      });
+    }
+    function typeRows(list) {
+      var c = countBy(list, function (e) { return e.type; });
+      return TYPES.filter(function (t) { return c[t.key]; }).map(function (t) { return { label: t.label, v: c[t.key], color: t.color, key: t.key }; })
+        .sort(function (a, b) { return b.v - a.v; });
+    }
+    function presentKeys(list) { var c = countBy(list, function (e) { return e.type; }); return TYPES.filter(function (t) { return c[t.key]; }).map(function (t) { return t.key; }); }
+    function changeText(cur, prev) {
+      if (!prev) return { text: '前の期間：0件', cls: '' };
+      var ch = Math.round((cur - prev) / prev * 100);
+      return { text: '前の期間より ' + (ch > 0 ? '+' : '') + ch + '%（' + num(prev) + '件）', cls: ch > 0 ? 'up' : ch < 0 ? 'down' : '' };
+    }
+    function hourCounts(list) { var v = []; for (var h = 0; h < 24; h++) v.push(0); list.forEach(function (e) { v[new Date(e.t).getHours()]++; }); return v; }
+    function peakHour(list) {
+      var v = hourCounts(list), best = -1, bi = null;
+      v.forEach(function (n, h) { if (n > best) { best = n; bi = h; } });
+      return best > 0 ? { h: bi, n: best } : null;
+    }
+
+    // サマリー
+    function renderSummary(list) {
+      var prev = evs(data.prevEvents), km = data.km.cur.all, ch = changeText(list.length, prev.length);
+      var drvs = {}, devs = {}; list.forEach(function (e) { drvs[e.drv] = 1; devs[e.dev] = 1; });
+      var shield = list.filter(function (e) { return TYPE[e.type].group === 'shield'; }).length;
+      var keys = presentKeys(list), pk = peakHour(list);
+      var html = '<div class="me-kpis">' +
+        kpi('警報合計', num(list.length) + '件', ch.text, ch.cls) +
+        kpi('1日平均', f1(list.length / data.days) + '件', data.days + '日間') +
+        kpi('100kmあたり', km ? f2(list.length / km * 100) + '件' : '–', '走行 ' + num(km) + 'km') +
+        kpi('シールドプラス', num(shield) + '件', list.length ? '全体の ' + Math.round(shield / list.length * 100) + '%' : '') +
+        kpi('警報ピーク時間', pk ? pad(pk.h) + ':00台' : '–', pk ? pk.n + '件' : '') +
+        kpi('警報が出た対象', Object.keys(drvs).length + '人・' + Object.keys(devs).length + '台', '対象車両 ' + data.deviceCount + '台') +
+        '</div>';
+      if (!list.length) { $('me-p-summary').innerHTML = html + '<div class="me-box me-empty">この期間・条件の警報はありません</div>'; return; }
+      var days = dayLabels().map(md);
+      html += '<div class="me-grid2">' +
+        '<div class="me-box"><h2>警報の種類別</h2>' + hbars(typeRows(list), '件') + '</div>' +
+        '<div class="me-box"><h2>日別の推移</h2>' + vbars(days, dailySeries(list, keys), { maxLabels: 16 }) + legend(keys) + '</div>' +
+        '<div class="me-box"><h2>時間帯別<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys)) + legend(keys) + '</div>' +
+        '<div class="me-box"><h2>曜日別</h2>' + vbars(['月', '火', '水', '木', '金', '土', '日'], wdSeries(list, keys)) + legend(keys) + '</div>' +
+        '</div>';
+      $('me-p-summary').innerHTML = html;
+    }
+    function hourLabels() { var o = []; for (var h = 0; h < 24; h++) o.push(String(h)); return o; }
+    function kpi(label, value, sub, cls) {
+      return '<div class="me-kpi"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong>' + (sub ? '<small class="' + (cls || '') + '">' + esc(sub) + '</small>' : '') + '</div>';
+    }
+
+    // ランキング用の行（対象ごとの件数・距離・100kmあたり）
+    function entityRows(by, list) {
+      var g = {}, kmMap = by === 'device' ? data.km.cur.dev : data.km.cur.drv;
+      list.forEach(function (e) { var k = keyOfEv(by, e); (g[k] = g[k] || []).push(e); });
+      Object.keys(kmMap).forEach(function (k) { if (!g[k] && kmMap[k] > 1) g[k] = []; });
+      return Object.keys(g).map(function (k) {
+        var l = g[k], c = countBy(l, function (e) { return e.type; }), top = null;
+        Object.keys(c).forEach(function (t) { if (!top || c[t] > c[top]) top = t; });
+        var d = kmMap[k] || 0;
+        return { id: k, name: nameOf(by, k), n: l.length, km: d, rate: d > 0 ? l.length / d * 100 : null, top: top, c: c };
+      });
+    }
+    function renderRank(list) {
+      var by = view.by, rows = entityRows(by, list), keys = presentKeys(list);
+      rows.sort(function (a, b) { return (b.rate == null ? -1 : b.rate) - (a.rate == null ? -1 : a.rate) || b.n - a.n; });
+      var html = '<div class="me-tools">' + seg() + '<span class="me-sub">走行100kmあたりの警報件数が多い順。行をクリックするとドライバー分析を開きます。※は走行50km未満（参考）</span></div>';
+      if (!rows.length) { $('me-p-rank').innerHTML = html + '<div class="me-box me-empty">データがありません</div>'; bindSeg(); return; }
+      html += '<div class="me-tablewrap"><table class="me-table"><thead><tr><th>順位</th><th>' + (by === 'device' ? '車両' : 'ドライバー') + '</th>' +
+        '<th class="r">警報合計</th><th class="r">走行距離</th><th class="r">100kmあたり</th><th>最多警報</th>' +
+        keys.map(function (k) { return '<th class="r" title="' + esc(TYPE[k].label) + '">' + esc(TYPE[k].label.replace('シールド+ ', 'S+ ')) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' + rows.map(function (r, i) {
+          return '<tr class="click" data-who="' + esc(r.id) + '"><td><span class="me-rankno' + (i < 3 && r.n ? ' top' : '') + '">' + (i + 1) + '</span></td>' +
+            '<td>' + esc(r.name) + '</td><td class="r"><b>' + num(r.n) + '</b></td>' +
+            '<td class="r">' + num(r.km) + 'km' + (r.km < 50 ? ' <span class="me-sub" title="走行が50km未満のため参考値です">※</span>' : '') + '</td>' +
+            '<td class="r"><b>' + (r.rate == null ? '–' : f2(r.rate)) + '</b></td>' +
+            '<td>' + (r.top ? '<span class="me-tag" style="background:' + TYPE[r.top].color + '">' + esc(TYPE[r.top].label) + '</span>' : '<span class="me-sub">–</span>') + '</td>' +
+            keys.map(function (k) { return '<td class="r">' + (r.c[k] || '<span class="me-sub">0</span>') + '</td>'; }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+      $('me-p-rank').innerHTML = html;
+      bindSeg();
+      Array.prototype.forEach.call(document.querySelectorAll('#me-p-rank tr[data-who]'), function (tr) {
+        tr.addEventListener('click', function () { view.who = tr.dataset.who; view.tab = 'driver'; store.set('tab', 'driver'); render(); window.scrollTo(0, 0); });
+      });
+    }
+    function seg() {
+      return '<span class="me-seg"><button type="button" data-by="driver" class="' + (view.by === 'driver' ? 'on' : '') + '">人</button>' +
+        '<button type="button" data-by="device" class="' + (view.by === 'device' ? 'on' : '') + '">車両</button></span>';
+    }
+    function bindSeg() {
+      Array.prototype.forEach.call(document.querySelectorAll('.me-seg button'), function (b) {
+        b.addEventListener('click', function () { if (view.by === b.dataset.by) return; view.by = b.dataset.by; view.who = null; store.set('by', view.by); render(); });
+      });
+    }
+
+    // ドライバー分析
+    function renderDriver(list) {
+      var by = view.by, rows = entityRows(by, list).sort(function (a, b) { return a.name.localeCompare(b.name, 'ja'); });
+      if (view.who && !rows.some(function (r) { return r.id === view.who; })) view.who = null;
+      if (!view.who && rows.length) view.who = rows.slice().sort(function (a, b) { return b.n - a.n; })[0].id;
+      var html = '<div class="me-pick"><h2>' + (by === 'device' ? '車両分析' : 'ドライバー分析') + '</h2>' +
+        '<span class="me-sub">モービルアイ・シールドプラスの警報と走行距離から分析</span>' + seg() +
+        '<label>' + (by === 'device' ? '車両' : 'ドライバー') + ' <select id="me-who">' +
+        rows.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === view.who ? ' selected' : '') + '>' + esc(r.name) + '（' + r.n + '件）</option>'; }).join('') +
+        '</select></label></div>';
+      if (!view.who) { $('me-p-driver').innerHTML = html + '<div class="me-box me-empty">データがありません</div>'; bindSeg(); return; }
+      var me = list.filter(function (e) { return keyOfEv(by, e) === view.who; });
+      var prev = evs(data.prevEvents).filter(function (e) { return keyOfEv(by, e) === view.who; });
+      var row = rows.filter(function (r) { return r.id === view.who; })[0];
+      var tr = typeRows(me), top = tr[0], pk = peakHour(me), ch = changeText(me.length, prev.length);
+      var fleetKm = data.km.cur.all, fleetRate = fleetKm ? list.length / fleetKm * 100 : null;
+      html += '<div class="me-kpis">' +
+        kpi('警報合計', num(me.length) + '件', ch.text, ch.cls) +
+        kpi('最多警報', top ? top.label : '–', top ? top.v + '件（' + Math.round(top.v / me.length * 100) + '%）' : '') +
+        kpi('警報ピーク時間', pk ? pad(pk.h) + ':00台' : '–', pk ? pk.n + '件' : '') +
+        kpi('警報種別数', tr.length + '種類', '') +
+        kpi('100kmあたり', row.rate == null ? '–' : f2(row.rate) + '件', '走行 ' + num(row.km) + 'km' + (fleetRate != null ? '・全体 ' + f2(fleetRate) + '件' : '')) +
+        '</div>';
+      html += '<div class="me-box me-advice"><h2>分析サマリー / 改善事項</h2><div class="me-grid2">' +
+        '<div><h3>傾向</h3>' + trendHtml(me, prev, row, fleetRate, tr, pk) + '</div>' +
+        '<div><h3>改善事項</h3>' + adviceHtml(me, row, fleetRate, tr) + '</div></div></div>';
+      if (me.length) {
+        var keys = presentKeys(me);
+        html += '<div class="me-grid2">' +
+          '<div class="me-box"><h2>警報の種類別</h2>' + hbars(tr, '件') + '</div>' +
+          '<div class="me-box"><h2>日別の推移</h2>' + vbars(dayLabels().map(md), dailySeries(me, keys), { maxLabels: 16 }) + legend(keys) + '</div>' +
+          '<div class="me-box"><h2>時間帯別</h2>' + vbars(hourLabels(), hourSeries(me, keys)) + legend(keys) + '</div>' +
+          '<div class="me-box"><h2>' + (by === 'device' ? 'この車両を運転したドライバー' : 'このドライバーが運転した車両') + '</h2>' + hbars(whoRows(me, by), '件') + '</div>' +
+          '</div>';
+      }
+      $('me-p-driver').innerHTML = html;
+      bindSeg();
+      $('me-who').addEventListener('change', function () { view.who = this.value; render(); });
+    }
+    function whoRows(me, by) {
+      var other = by === 'device' ? 'driver' : 'device', c = countBy(me, function (e) { return keyOfEv(other, e); });
+      return Object.keys(c).map(function (k) { return { label: nameOf(other, k), v: c[k], color: '#1f3a68' }; }).sort(function (a, b) { return b.v - a.v; }).slice(0, 10);
+    }
+    function trendHtml(me, prev, row, fleetRate, tr, pk) {
+      if (!me.length) return '<p>この期間の警報はありません。</p>';
+      var out = [];
+      var s = '1日平均 ' + f1(me.length / data.days) + '件。';
+      if (tr[0]) s += '最多は ' + tr[0].label + '（' + Math.round(tr[0].v / me.length * 100) + '%）。';
+      out.push(s);
+      if (prev.length) {
+        var ch = Math.round((me.length - prev.length) / prev.length * 100);
+        out.push('前の同じ長さの期間（' + prev.length + '件）より ' + (ch > 0 ? ch + '% 増えています。' : ch < 0 ? (-ch) + '% 減っています。' : '変わっていません。'));
+      } else out.push('前の同じ長さの期間は警報がありませんでした。');
+      if (row.rate != null && fleetRate) {
+        var ratio = row.rate / fleetRate;
+        out.push('走行100kmあたり ' + f2(row.rate) + '件で、全体（' + f2(fleetRate) + '件）の ' + f1(ratio) + '倍' + (row.km < 50 ? '（走行が短いため参考）' : '') + '。');
+      }
+      if (pk) out.push('警報が多い時間帯は ' + pad(pk.h) + ':00台（' + pk.n + '件）。');
+      var sh = me.filter(function (e) { return TYPE[e.type].group === 'shield'; }).length;
+      if (sh) out.push('シールドプラスの警報は ' + sh + '件（' + Math.round(sh / me.length * 100) + '%）。');
+      return out.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('');
+    }
+    function adviceHtml(me, row, fleetRate, tr) {
+      if (!me.length) return '<p>特にありません。この調子で安全運転を続けましょう。</p>';
+      var items = [];
+      tr.slice(0, 3).forEach(function (r) { if (r.v >= 3 || r.v / me.length >= 0.3) items.push(ADVICE[r.key]); });
+      if (!items.length && tr[0]) items.push(ADVICE[tr[0].key]);
+      var hc = hourCounts(me), night = 0; hc.forEach(function (n, h) { if (h >= 22 || h < 5) night += n; });
+      if (me.length >= 5 && night / me.length >= 0.3) items.push('夜間・早朝（22時〜5時）の警報が多い：休憩のとり方や眠気の有無を確認');
+      if (row.rate != null && fleetRate && row.km >= 50 && row.rate >= fleetRate * 1.5) items.push('100kmあたりの警報が全体平均の1.5倍以上：映像や記録を一緒に振り返り、重点的に指導');
+      return '<ul>' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+    }
+
+    function renderRules() {
+      var byType = {};
+      data.rules.forEach(function (r) { (byType[r.type] = byType[r.type] || []).push(r.name); });
+      var skipped = data.allRules.filter(function (r) { return ME_RULE.test(r.name || '') && !typeOfRule(r); }).map(function (r) { return r.name; });
+      $('me-rules-body').innerHTML = '<table>' + TYPES.filter(function (t) { return byType[t.key]; }).map(function (t) {
+        return '<tr><td><span class="me-tag" style="background:' + t.color + '">' + esc(t.label) + '</span></td><td>' + byType[t.key].map(esc).join('、') + '</td></tr>';
+      }).join('') + (skipped.length ? '<tr><td class="me-sub">集計しない</td><td class="me-sub">' + skipped.map(esc).join('、') + '（機器の状態）</td></tr>' : '') + '</table>' +
+        '<p class="me-sub">バージョン ' + VERSION + '</p>';
+    }
+
+    // ----- 画面の操作 -----
+    var bound = false;
+    function bindUi() {
+      if (bound) return; bound = true;
+      var days = store.get('days'); if (days == null) days = 7;
+      $('me-to').value = ymd(today()); $('me-from').value = ymd(addDays(today(), -days));
+      markPresets();
+      Array.prototype.forEach.call(document.querySelectorAll('.me-chip[data-days]'), function (b) {
+        b.addEventListener('click', function () { setPreset(+b.dataset.days); });
+      });
+      ['me-from', 'me-to'].forEach(function (id) { $(id).addEventListener('change', function () { markPresets(); load(); }); });
+      $('me-reload').addEventListener('click', load);
+      $('me-type-chips').addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-type]'); if (!b) return;
+        var k = b.dataset.type, i = view.types.indexOf(k);
+        if (i >= 0) view.types.splice(i, 1); else view.types.push(k);
+        if (data && view.types.length >= usedTypes().length) view.types = [];
+        store.set('types', view.types); view.shown = LIST_PAGE; render();
+      });
+      $('me-type-all').addEventListener('click', function () { view.types = []; store.set('types', []); render(); });
+      Array.prototype.forEach.call(document.querySelectorAll('.me-tab'), function (b) {
+        b.addEventListener('click', function () { view.tab = b.dataset.tab; store.set('tab', view.tab); render(); });
+      });
+      $('me-p-list').addEventListener('click', function (ev) {
+        var b = ev.target.closest('.me-maplink'); if (b) openMap(b.dataset.ev, b);
+      });
+    }
+
+    return {
+      initialize: function (freshApi, freshState, callback) { api = freshApi; state = freshState; bindUi(); callback(); },
+      focus: function (freshApi, freshState) { api = freshApi; state = freshState; load(); },
+      blur: function () { clearInterval(liveTimer); }
+    };
+  }
+
+  geotab.addin.mobileyeReport = function () { return createApp(); };
+
+  // ===== デモ（MyGeotab の外で開いた時、または ?demo=1） =====================
+  function makeDemoApi() {
+    var seed = 7; function rnd() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
+    var rules = [
+      { id: 'r-fcw', name: 'ME追突警報' }, { id: 'r-ufcw', name: 'ME低速時追突警報' }, { id: 'r-hmw', name: 'ME車間警報' },
+      { id: 'r-ldwl', name: 'ME車線逸脱警報-左' }, { id: 'r-ldwr', name: 'ME車線逸脱警報-右' }, { id: 'r-pcw', name: 'ME歩行者警報' },
+      { id: 'r-tamper', name: 'MEタンパーアラート' },
+      { id: 'r-spl', name: 'MEシールドプラス PCW L_REAR BACK' }, { id: 'r-spr', name: 'MEシールドプラス PCW R_REAR BACK' },
+      { id: 'r-sdl', name: 'MEシールドプラス PDZ L_REAR BACK' }, { id: 'r-sdr', name: 'MEシールドプラス PDZ R_REAR BACK' },
+      { id: 'RuleHarshBrakingId', name: '急ブレーキ' }
+    ];
+    var rate = { 'r-fcw': 0.8, 'r-ufcw': 0.4, 'r-hmw': 2.5, 'r-ldwl': 1.2, 'r-ldwr': 3.0, 'r-pcw': 0.3, 'r-spl': 1.0, 'r-spr': 0.3, 'r-sdl': 1.5, 'r-sdr': 0.5 };
+    var people = [['古田', '和宏'], ['中村', '孝志'], ['谷', '良秀'], ['幅下', '好政'], ['佐藤', '誠'], ['鈴木', '健'], ['高橋', '翔'], ['伊藤', '大輔']];
+    var devs = ['名古屋101い8840', '名古屋102あ1161', '名古屋102あ1210', '名古屋102あ1302', '宮城200か3315', '名古屋100あ2001', '名古屋100あ2002', '名古屋100あ2003'];
+    var trips = [], ex = {}, t0 = addDays(today(), -200);
+    for (var d = 0; d <= 200; d++) {
+      var day = addDays(t0, d); if (day.getDay() === 0) continue;
+      devs.forEach(function (name, i) {
+        if (rnd() < 0.1) return;
+        var km = 120 + rnd() * 120, drv = i === 4 && rnd() < 0.5 ? null : 'u' + i, mult = 0.6 + i * 0.15;
+        var st = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 6 + Math.floor(rnd() * 3));
+        var en = new Date(st.getTime() + (8 + rnd() * 4) * 3600000);
+        trips.push({ device: { id: 'd' + i }, driver: drv ? { id: drv } : 'UnknownDriverId', start: st.toISOString(), stop: en.toISOString(), distance: km });
+        Object.keys(rate).forEach(function (rid) {
+          var lambda = rate[rid] * mult * km / 100 * (i === 0 && /r-ldwr|r-spl/.test(rid) ? 2.5 : 1), n = 0, L = Math.exp(-lambda), p = 1;
+          do { n++; p *= rnd(); } while (p > L); n--;
+          for (var k = 0; k < n; k++) {
+            var h = rnd() < 0.15 ? 4 + Math.floor(rnd() * 2) : 6 + Math.floor(rnd() * 13);
+            var at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, Math.floor(rnd() * 60), Math.floor(rnd() * 60));
+            if (at.getTime() > Date.now()) continue;   // まだ来ていない時刻の警報は作らない
+            (ex[rid] = ex[rid] || []).push({ id: rid + '-' + d + '-' + i + '-' + k, rule: { id: rid }, device: { id: 'd' + i },
+              driver: drv ? { id: drv } : 'UnknownDriverId', activeFrom: at.toISOString(), activeTo: new Date(at.getTime() + 1000 + rnd() * 4000).toISOString() });
+          }
+        });
+      });
+    }
+    function inRange(list, s, key) {
+      var f = s.fromDate ? new Date(s.fromDate).getTime() : -Infinity, t = s.toDate ? new Date(s.toDate).getTime() : Infinity;
+      return list.filter(function (x) { var v = new Date(x[key]).getTime(); return v >= f && v < t; });
+    }
+    function get(p) {
+      var s = p.search || {};
+      if (p.typeName === 'Rule') return rules;
+      if (p.typeName === 'Device') return devs.map(function (n, i) { return { id: 'd' + i, name: n }; });
+      if (p.typeName === 'User') return people.map(function (x, i) { return { id: 'u' + i, firstName: x[0], lastName: x[1], name: 'demo' + i }; });
+      if (p.typeName === 'Trip') return inRange(trips, s, 'start');
+      if (p.typeName === 'ExceptionEvent') return inRange(ex[s.ruleSearch.id] || [], s, 'activeFrom');
+      if (p.typeName === 'LogRecord') return [{ latitude: 35.09 + rnd() * 0.1, longitude: 136.85 + rnd() * 0.1, dateTime: s.fromDate }];
+      return [];
+    }
+    return {
+      call: function (m, p, ok) { setTimeout(function () { ok(get(p)); }, 50); },
+      multiCall: function (calls, ok) { setTimeout(function () { ok(calls.map(function (c) { return get(c[1]); })); }, 150); }
+    };
+  }
+
+  var isDemo = location.protocol === 'file:' || /[?&]demo=1\b/.test(location.search);
+  if (isDemo) {
+    document.addEventListener('DOMContentLoaded', function () {
+      $('me-demo').hidden = false;
+      var app = geotab.addin.mobileyeReport(), demoApi = makeDemoApi(), demoState = { getGroupFilter: function () { return []; } };
+      app.initialize(demoApi, demoState, function () { app.focus(demoApi, demoState); });
+    });
+  }
+})();

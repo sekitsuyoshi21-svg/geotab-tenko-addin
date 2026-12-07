@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>モービルアイ警報レポート</title>
+  <link rel="stylesheet" href="mobileyeReport.css?v=20261207a">
+</head>
+<body>
+<div id="me">
+  <header class="me-head">
+    <h1><span id="me-live-dot" class="me-dot"></span>モービルアイ警報レポート</h1>
+    <span id="me-demo" class="me-demo" hidden>デモデータ</span>
+    <span class="me-spacer"></span>
+    <span id="me-live" class="me-live">Live</span>
+    <span id="me-updated" class="me-updated"></span>
+    <button type="button" id="me-reload" class="me-btn me-btn-head">↻ 更新</button>
+  </header>
+
+  <section class="me-bar">
+    <span class="me-bar-label">期間:</span>
+    <label class="me-date">From<input type="date" id="me-from"></label>
+    <span class="me-dash">—</span>
+    <label class="me-date">To<input type="date" id="me-to"></label>
+    <span class="me-presets">
+      <button type="button" class="me-chip" data-days="0">今日</button>
+      <button type="button" class="me-chip" data-days="7">7日</button>
+      <button type="button" class="me-chip" data-days="30">30日</button>
+      <button type="button" class="me-chip" data-days="90">90日</button>
+    </span>
+    <span class="me-spacer"></span>
+    <span id="me-count" class="me-count"></span>
+  </section>
+
+  <section class="me-bar me-types">
+    <span class="me-bar-label">警報種別:</span>
+    <span id="me-type-chips" class="me-type-chips"></span>
+    <button type="button" id="me-type-all" class="me-link">すべて</button>
+  </section>
+
+  <nav class="me-tabs" role="tablist">
+    <button type="button" class="me-tab" data-tab="list">警報一覧 <span id="me-tab-n"></span></button>
+    <button type="button" class="me-tab" data-tab="summary">サマリー</button>
+    <button type="button" class="me-tab" data-tab="rank">ランキング</button>
+    <button type="button" class="me-tab" data-tab="driver">ドライバー分析</button>
+  </nav>
+
+  <div id="me-msg" class="me-msg" hidden></div>
+
+  <main>
+    <section id="me-p-list" class="me-panel" hidden></section>
+    <section id="me-p-summary" class="me-panel" hidden></section>
+    <section id="me-p-rank" class="me-panel" hidden></section>
+    <section id="me-p-driver" class="me-panel" hidden></section>
+  </main>
+
+  <details class="me-rules">
+    <summary>集計に使っているルール</summary>
+    <div id="me-rules-body"></div>
+  </details>
+
+  <footer class="me-foot">
+    <p>※MyGeotab のルール（例外イベント）から集計しています。名前が「ME」で始まるルール・Mobileye を含むルール・シールドプラスのルール（PCW / PDZ の L_REAR・R_REAR など）を、名前から警報の種類に分けています。</p>
+    <p>※MEタンパーアラートなど、機器の状態を表すルールは集計しません。MyGeotab 上部のグループの選択に合わせて、対象の車両を絞り込みます。</p>
+  </footer>
+</div>
+<script src="mobileyeReport.js?v=20261207a"></script>
+</body>
+</html>

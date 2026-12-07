@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ドライバー安全レポート</title>
-  <link rel="stylesheet" href="tenkoReport.css?v=20261207a">
+  <link rel="stylesheet" href="tenkoReport.css?v=20261207b">
 </head>
 <body>
 <div id="tenko">
@@ -98,6 +98,11 @@
   <div id="tk-hscroll" class="tk-hscroll" aria-hidden="true" hidden><div id="tk-hscroll-inner"></div></div>
 
   <footer class="tk-foot">
+    <!-- 列の見出しの定義（見出しにマウスを乗せても同じ説明が出る。中身は tenkoReport.js の headerDefs） -->
+    <details class="tk-defs-wrap">
+      <summary>各項目の定義</summary>
+      <dl id="tk-defs" class="tk-defs"></dl>
+    </details>
     <p id="tk-rule"></p>
     <p id="tk-scorerule"></p>
     <p>※数値・コメントは確認の補助です。走行条件（道路・天候・積載など）も踏まえて管理者が判断してください。</p>
@@ -144,6 +149,6 @@
     </div>
   </div>
 </div>
-<script src="tenkoReport.js?v=20261207a"></script>
+<script src="tenkoReport.js?v=20261207b"></script>
 </body>
 </html>

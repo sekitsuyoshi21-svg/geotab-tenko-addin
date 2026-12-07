@@ -106,6 +106,19 @@
       downRatio: 0.5,         // 前日の発生率が平均の0.5倍以下 → 減少
       minCount: 2             // 増減と判定する最低回数（偶発的な1回を除外）
     },
+    // 一覧の列の見出しの定義（マウスを乗せると出る説明と、表の下の「各項目の定義」に使う）
+    defs: {
+      brake:    '強いブレーキで急に減速した回数',
+      accel:    '急な発進・急な加速をした回数',
+      corner:   'カーブや交差点で急にハンドルを切った（横向きの強い力がかかった）回数',
+      speed:    '制限速度を超えて走った回数',
+      stop:     '一時停止が必要な場所で、止まらずに通過した回数',
+      tailgate: '前の車との車間距離が近すぎた回数',
+      belt:     'シートベルトを締めずに走った回数',
+      phone:    '運転中にスマホ・携帯電話を使った回数',
+      smoke:    '運転中にたばこを吸った回数',
+      idle:     'エンジンをかけたまま停車していた（アイドリング）回数'
+    },
     // ルールIDは MyGeotab の「ルール」設定に合わせて確認・変更してください
     // hint：ルールのプルダウンに候補として出す、ルール名のキーワード
     categories: [
@@ -1332,8 +1345,41 @@
     // モービルアイを表示するか（このブラウザに保存。初期値は表示する）
     var SHOWME_STORE_KEY = 'tenkoReport:showMobileye';
     var showMe = store.get(SHOWME_STORE_KEY) !== false;
-    function syncMeHeader() { $('th-me').hidden = !showMe; }
-    function syncDriveHeader() { $('th-drive').title = driveTxt('前日の最長の連続運転時間（{h}を超えたら休憩不足）'); }
+    function syncMeHeader() { $('th-me').hidden = !showMe; applyHeaderDefs(); }
+    function syncDriveHeader() { applyHeaderDefs(); }
+
+    // ===== 列の見出しの定義 =====
+    // 見出しにマウスを乗せると出る説明（title）と、表の下の「各項目の定義」を同じ文面で作る
+    var ruleNamesByKey = {};   // 項目ごとの判定に使うルール名（renderDiag で更新）
+    function headerDefs() {
+      var out = [];
+      Array.prototype.forEach.call(document.querySelectorAll('#tenko th[id^="th-cat"]'), function (th) {
+        var key = th.getAttribute('data-key'), c = mainCatCfgs().filter(function (x) { return x.key === key; })[0];
+        if (!c) return;
+        var rules = ruleNamesByKey[key];
+        out.push({ th: th, label: c.label, per100: true, text: (CONFIG.defs[key] || c.label + 'の回数') + '（前日）。' +
+          (rules ? '判定に使うルール：' + rules + '。' : '') });
+      });
+      out.push({ th: $('th-drive'), label: '連続運転', text: driveTxt('休憩をはさまずに続けて運転した、前日の最長の時間。' +
+        '{unit}分以上の停車を休憩として足し合わせ、{h}ごとに合計{brk}分以上の休憩がなければ「休憩不足」です。') });
+      var place = current && current.center ? 'センター「' + CONFIG.runs.center.address + '」' : 'センター（拠点）';
+      out.push({ th: $('th-back'), label: 'センター戻り', text: place + 'を出て' + CONFIG.runs.minAwayKm + 'km以上走り、戻ってきた前日の回数と、戻った時刻。' +
+        '「' + CONFIG.baselineDays + '日平均」は過去' + CONFIG.baselineDays + '日間の1日あたりの回数です。' });
+      out.push({ th: $('th-score'), label: '安全スコア', text: 'ヒートマップダッシュボードと同じ安全スコア（100点満点）。危険度の高い警報と速度超過の回数を、走行100kmあたりに直して減点します。' +
+        '「' + CONFIG.baselineDays + '日」は過去' + CONFIG.baselineDays + '日間のスコア。減点の内訳は表の下の「安全スコアの内訳」を見てください。' });
+      out.push({ th: $('th-fuel'), label: '燃費', text: '前日の燃費（km/L）＝走行距離÷燃料使用量。燃料使用量は、燃料の累計の1日の差から計算します。' +
+        '「' + CONFIG.baselineDays + '日平均」は過去' + CONFIG.baselineDays + '日間の燃費です。' });
+      if (!$('th-me').hidden) out.push({ th: $('th-me'), label: 'モービルアイ', text: 'モービルアイの警報（追突・車間・車線逸脱・歩行者）の前日の回数と、走行100kmあたりの回数・過去' + CONFIG.baselineDays + '日間の平均です。' });
+      return out;
+    }
+    function applyHeaderDefs() {
+      var defs = headerDefs();
+      var per100 = '「/100km」は走行100kmあたりの回数、「平均」は過去' + CONFIG.baselineDays + '日間の100kmあたりの回数です。';
+      defs.forEach(function (d) { d.th.title = d.text + (d.per100 ? per100 : ''); d.th.classList.add('tk-th-def'); });
+      var dl = $('tk-defs');
+      if (dl) dl.innerHTML = defs.map(function (d) { return '<dt>' + esc(d.label) + '</dt><dd>' + esc(d.text) + '</dd>'; }).join('') +
+        '<dt>回数の列の見方</dt><dd>' + esc('急ブレーキ〜アイドリングの列は、大きい数字が前日の回数。' + per100) + '</dd>';
+    }
 
     // 表示する項目（急ブレーキ・急加速など。モービルアイ以外）。外した項目は一覧・判定・グラフ・月次レポートに使わない。
     // このブラウザに、外した項目のキーを保存（初期値はすべて表示）
@@ -1349,9 +1395,10 @@
       Array.prototype.forEach.call(document.querySelectorAll('#tenko th[id^="th-cat"]'), function (th) { th.remove(); });
       mainCatCfgs().filter(function (c) { return want[c.key]; }).forEach(function (c, i) {
         var th = document.createElement('th');
-        th.id = 'th-cat' + i; th.textContent = c.label;
+        th.id = 'th-cat' + i; th.textContent = c.label; th.setAttribute('data-key', c.key);
         $('th-drive').parentNode.insertBefore(th, $('th-drive'));
       });
+      applyHeaderDefs();
     }
     // チェックを続けて変えても、少し待ってから1回だけ読み込み直す（読み込み中なら終わってから）
     var reloadTimer = null;
@@ -1765,6 +1812,10 @@
         return '<label>' + esc(d.label) +
           '<select class="tk-rule tk-wide" data-key="' + d.key + '"' + (autoIds.length > 1 ? ' title="' + esc(first) + '"' : '') + '>' + opts + '</select></label>';
       };
+      // 列の見出しの定義に出す、項目ごとのルール名
+      ruleNamesByKey = {};
+      current.diag.forEach(function (d) { ruleNamesByKey[d.key] = d.ruleIds.map(function (x) { return nameOf[x] || x; }).join('・'); });
+      applyHeaderDefs();
       var mainHtml = current.diag.filter(function (d) { return d.group !== 'me'; }).map(ruleLabel).join('');
       // 連続運転時間（ルールの選択は不要。走行記録から計算）
       var D = CONFIG.drive;
@@ -1827,10 +1878,8 @@
         raw.centerOf = centerOfFor(raw.devices, raw.center);
         current = aggregate(raw, $('tk-unit').value);
         // 「センター戻り」の見出しの説明（マウスを乗せると出る）に、決めたセンターの住所を入れる
-        var CC = CONFIG.runs.center;
-        $('th-back').title = current.center
-          ? 'センター「' + CC.address + '」を出て戻ってきた回数と時刻'
-          : 'センター（拠点）を出て戻ってきた回数と時刻';
+        applyHeaderDefs();
+
         current.unit = $('tk-unit').value;
         $('tk-period').textContent = periodText(raw, current.unknownKm);
         showMsg(current.rows.length ? '' : '前日に運行した対象がありません。日付・グループ・集計単位を確認してください。');

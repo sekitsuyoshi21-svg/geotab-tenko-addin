@@ -41,7 +41,7 @@
 #tenko .tk-btn.tk-primary { background: var(--tk-blue); color: #fff; border-color: var(--tk-blue); }
 #tenko .tk-btn.tk-primary:hover { background: var(--tk-navy); }
 #tenko .tk-btn:disabled { opacity: .5; cursor: default; }
-/* 「点呼一覧に戻る」：青い枠・青字・太字で目立たせる（「作成・更新」の塗りボタンよりは控えめ） */
+/* 「安全レポートに戻る」：青い枠・青字・太字で目立たせる（「作成・更新」の塗りボタンよりは控えめ） */
 #tenko .tk-btn.tk-back { border: 2px solid var(--tk-blue); color: var(--tk-blue); background: #eef5fd; font-weight: 700; padding: 5px 16px; }
 #tenko .tk-btn.tk-back:hover { background: var(--tk-blue); color: #fff; }
 
@@ -189,6 +189,17 @@
 
 #tenko .tk-foot { margin-top: 14px; color: var(--tk-gray); font-size: 12px; }
 #tenko .tk-foot p { margin: 2px 0; }
+/* 列の見出し：定義があることが分かるように点線の下線＋「?」。マウスを乗せると定義が出る */
+#tenko .tk-table th.tk-th-def { cursor: help; }
+#tenko .tk-table th.tk-th-def::after { content: "?"; display: inline-block; width: 12px; height: 12px; margin-left: 3px; border-radius: 50%;
+  background: #b7c3d4; color: #fff; font-size: 9px; line-height: 12px; text-align: center; font-weight: 700; vertical-align: 1px; }
+@media print { #tenko .tk-table th.tk-th-def::after { display: none; } }
+/* 表の下の「各項目の定義」（開くと一覧） */
+#tenko .tk-defs-wrap { margin: 0 0 8px; }
+#tenko .tk-defs-wrap summary { cursor: pointer; color: var(--tk-navy); font-weight: 700; }
+#tenko .tk-defs { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 6px 0 0; padding: 8px 12px; background: #f6f8fb; border-radius: 6px; }
+#tenko .tk-defs dt { font-weight: 700; color: var(--tk-navy); white-space: nowrap; }
+#tenko .tk-defs dd { margin: 0; }
 
 @media (max-width: 700px) {
   #tenko { padding: 12px 16px; }

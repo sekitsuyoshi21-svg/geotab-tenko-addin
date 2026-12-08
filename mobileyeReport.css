@@ -210,11 +210,23 @@ table.me-table { border-collapse: collapse; width: 100%; min-width: 720px; }
 .me-hotaddr { color: #555; margin: 0 6px; }
 .me-dotc { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
 @media (max-width: 900px) { .me-rankrow { grid-template-columns: 32px 130px minmax(0, 1fr) 96px; gap: 8px; } .me-hotslot { height: 380px; } }
+/* ランキング */
+.me-btns { display: flex; gap: 8px; }
+.me-rank-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.me-month { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #555; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.me-month.on { border-color: #25477b; color: #25477b; font-weight: 600; }
+.me-month input { border: 0; font: inherit; color: inherit; background: transparent; }
+.me-rank-box .me-legend { margin: 2px 0 10px; }
+.me-rank-note { margin: 10px 0 0; }
 @media print {
-  body.me-printing-summary .me-head, body.me-printing-summary .me-bar, body.me-printing-summary .me-tabs, body.me-printing-summary .me-msg,
-  body.me-printing-summary .me-rules, body.me-printing-summary .me-foot, body.me-printing-summary .me-seg, body.me-printing-summary #me-sum-pdf,
-  body.me-printing-summary #me-sum-all, body.me-printing-summary .leaflet-control-zoom { display: none !important; }
-  body.me-printing-summary .me-box, body.me-printing-summary .me-cards { break-inside: avoid; box-shadow: none; }
-  body.me-printing-summary .me-hotslot { height: 420px; }
-  body.me-printing-summary .me-sumbar { border: 0; padding: 0 0 8px; }
+  body.me-printing .me-head, body.me-printing .me-bar, body.me-printing .me-tabs, body.me-printing .me-msg,
+  body.me-printing .me-rules, body.me-printing .me-foot, body.me-printing .me-seg, body.me-printing .me-btn,
+  body.me-printing #me-sum-all, body.me-printing .me-rank-tools, body.me-printing .me-rank-note,
+  body.me-printing .leaflet-control-zoom { display: none !important; }
+  body.me-printing .me-box, body.me-printing .me-cards { break-inside: avoid; box-shadow: none; }
+  body.me-printing .me-rank-box { break-inside: auto; }
+  body.me-printing .me-rankrow { break-inside: avoid; }
+  body.me-printing .me-rankbar span { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.me-printing .me-hotslot { height: 420px; }
+  body.me-printing .me-sumbar { border: 0; padding: 0 0 8px; }
 }

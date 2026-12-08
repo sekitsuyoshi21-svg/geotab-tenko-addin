@@ -1,4 +1,4 @@
-/* モービルアイ警報レポート — MyGeotab Add-in
+﻿/* モービルアイ警報レポート — MyGeotab Add-in
  * MyGeotab のモービルアイ（ME）のルールの警報（例外イベント）を、一覧・サマリー・ランキング・ドライバー分析で見る。
  * シールドプラス（Shield+）の警報（PCW / PDZ の L_REAR・R_REAR）も含める。
  * ルールの見分け方はドライバー安全レポート（tenkoReport.js）と同じ。
@@ -10,7 +10,7 @@
   window.geotab = window.geotab || {};
   geotab.addin = geotab.addin || {};
 
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
 
   // ドライバーを表示するか（運転手を MyGeotab で確定しない運用のため、表示しない＝車両だけで見る）
   var USE_DRIVER = false;
@@ -310,6 +310,64 @@
   });
   function legend(keys) {
     return '<div class="me-legend">' + keys.map(function (k) { return '<span><i style="background:' + TYPE[k].color + '"></i>' + esc(TYPE[k].label) + '</span>'; }).join('') + '</div>';
+  }
+
+  // ===== Excel（.xlsx）出力 ==================================================
+  // 外部のライブラリを使わずに、最小限の .xlsx（無圧縮の zip）を作る
+  var CRC_T = (function () {
+    var t = [], c, n, k;
+    for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function utf8(s) { return new TextEncoder().encode(s); }
+  function zipStore(files) {   // files：[{name, data(Uint8Array)}]
+    var parts = [], central = [], off = 0, d = new Date();
+    var dosT = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    var dosD = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    function hdr(size) { var b = new Uint8Array(size); return { b: b, v: new DataView(b.buffer) }; }
+    files.forEach(function (f) {
+      var name = utf8(f.name), crc = crc32(f.data), h = hdr(30);
+      h.v.setUint32(0, 0x04034b50, true); h.v.setUint16(4, 20, true); h.v.setUint16(6, 0x0800, true); h.v.setUint16(8, 0, true);
+      h.v.setUint16(10, dosT, true); h.v.setUint16(12, dosD, true); h.v.setUint32(14, crc, true);
+      h.v.setUint32(18, f.data.length, true); h.v.setUint32(22, f.data.length, true); h.v.setUint16(26, name.length, true); h.v.setUint16(28, 0, true);
+      parts.push(h.b, name, f.data);
+      var c = hdr(46);
+      c.v.setUint32(0, 0x02014b50, true); c.v.setUint16(4, 20, true); c.v.setUint16(6, 20, true); c.v.setUint16(8, 0x0800, true); c.v.setUint16(10, 0, true);
+      c.v.setUint16(12, dosT, true); c.v.setUint16(14, dosD, true); c.v.setUint32(16, crc, true);
+      c.v.setUint32(20, f.data.length, true); c.v.setUint32(24, f.data.length, true); c.v.setUint16(28, name.length, true);
+      c.v.setUint32(42, off, true);
+      central.push(c.b, name);
+      off += 30 + name.length + f.data.length;
+    });
+    var cdSize = central.reduce(function (a, b) { return a + b.length; }, 0), e = hdr(22);
+    e.v.setUint32(0, 0x06054b50, true); e.v.setUint16(8, files.length, true); e.v.setUint16(10, files.length, true);
+    e.v.setUint32(12, cdSize, true); e.v.setUint32(16, off, true);
+    return new Blob(parts.concat(central, [e.b]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  function xesc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ''); }
+  function colName(i) { var s = ''; i++; while (i) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+  function xlsxBlob(sheetName, aoa, opt) {
+    opt = opt || {};
+    var bold = {}; (opt.boldRows || []).forEach(function (r) { bold[r] = 1; });
+    var cols = opt.widths ? '<cols>' + opt.widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' : '';
+    var rowsXml = aoa.map(function (row, r) {
+      return '<row r="' + (r + 1) + '">' + row.map(function (v, c) {
+        var ref = colName(c) + (r + 1), st = bold[r] ? ' s="1"' : '';
+        if (v === '' || v == null) return '';
+        if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + st + '><v>' + v + '</v></c>';
+        return '<c r="' + ref + '" t="inlineStr"' + st + '><is><t xml:space="preserve">' + xesc(v) + '</t></is></c>';
+      }).join('') + '</row>';
+    }).join('');
+    var X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    return zipStore([
+      { name: '[Content_Types].xml', data: utf8(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>') },
+      { name: '_rels/.rels', data: utf8(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') },
+      { name: 'xl/workbook.xml', data: utf8(X + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="' + xesc(sheetName) + '" sheetId="1" r:id="rId1"/></sheets></workbook>') },
+      { name: 'xl/_rels/workbook.xml.rels', data: utf8(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>') },
+      { name: 'xl/styles.xml', data: utf8(X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Yu Gothic"/></font><font><b/><sz val="11"/><name val="Yu Gothic"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>') },
+      { name: 'xl/worksheets/sheet1.xml', data: utf8(X + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + cols + '<sheetData>' + rowsXml + '</sheetData></worksheet>') }
+    ]);
   }
 
   // ===== アプリ本体 =========================================================
@@ -678,22 +736,9 @@
       rows.forEach(function (x) { x.val = per ? (x.rate == null ? -1 : x.rate) : x.n; });
       rows.sort(function (a, b) { return b.val - a.val || b.n - a.n; });
       var shownRows = sumView.all ? rows : rows.slice(0, 10);
-      var maxV = Math.max.apply(null, shownRows.map(function (x) { return x.val; }).concat([0.0001]));
       html += '<div class="me-box me-sum-rank"><div class="me-boxhead"><h2>車両ランキング<small>' + (per ? '走行100kmあたりの警報件数' : '警報の件数') + 'が多い順</small></h2>' +
         '<span class="me-seg" id="me-sum-mode"><button type="button" data-mode="count" class="' + (per ? '' : 'on') + '">実数</button><button type="button" data-mode="per100" class="' + (per ? 'on' : '') + '">100kmあたり</button></span></div>' +
-        legend(keys) +
-        '<div class="me-rankbars">' + shownRows.map(function (x, i) {
-          var segs = keys.map(function (k) {
-            var c = x.c[k] || 0; if (!c) return '';
-            var w = (per ? (x.rate || 0) * c / x.n : c) / maxV * 100;
-            return '<span style="width:' + w + '%;background:' + TYPE[k].color + '" title="' + esc(TYPE[k].label) + '：' + c + '件"></span>';
-          }).join('');
-          return '<div class="me-rankrow click" data-who="' + esc(x.id) + '" title="クリックすると車両分析を開きます">' +
-            '<span class="me-rankno' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span>' +
-            '<span class="me-rankname"><b>' + esc(x.name) + '</b><small>' + (x.km ? num(x.km) + ' km走行' : '走行距離なし') + '</small></span>' +
-            '<span class="me-rankbar">' + segs + '</span>' +
-            '<span class="me-rankval">' + (per ? (x.rate == null ? '–' : f2(x.rate)) + '<small>件/100km</small>' : num(x.n) + '<small>件</small>') + '</span></div>';
-        }).join('') + '</div>' +
+        legend(keys) + rankBars(shownRows, keys, per) +
         (rows.length > 10 ? '<button type="button" class="me-link" id="me-sum-all">' + (sumView.all ? '上位10台に戻す' : 'すべて表示（' + rows.length + '台）') + '</button>' : '') +
         '</div>';
 
@@ -706,6 +751,22 @@
       $('me-p-summary').innerHTML = html;
       bindSummary(list);
       attachHotMap(list);
+    }
+    // 色分けした横棒（車両ごと）。rows には val（並べ替えの値）が入っている
+    function rankBars(rows, keys, per) {
+      var maxV = Math.max.apply(null, rows.map(function (x) { return x.val; }).concat([0.0001]));
+      return '<div class="me-rankbars">' + rows.map(function (x, i) {
+        var segs = keys.map(function (k) {
+          var c = x.c[k] || 0; if (!c) return '';
+          var w = (per ? (x.rate || 0) * c / x.n : c) / maxV * 100;
+          return '<span style="width:' + w + '%;background:' + TYPE[k].color + '" title="' + esc(TYPE[k].label) + '：' + c + '件"></span>';
+        }).join('');
+        return '<div class="me-rankrow click" data-who="' + esc(x.id) + '" title="クリックすると車両分析を開きます">' +
+          '<span class="me-rankno' + (i < 3 && x.n ? ' top' : '') + '">' + (i + 1) + '</span>' +
+          '<span class="me-rankname"><b>' + esc(x.name) + '</b><small>' + (x.km ? num(x.km) + ' km走行' : '走行距離なし') + '</small></span>' +
+          '<span class="me-rankbar">' + segs + '</span>' +
+          '<span class="me-rankval">' + (per ? (x.rate == null ? '–' : f2(x.rate)) + '<small>件/100km</small>' : num(x.n) + '<small>件</small>') + '</span></div>';
+      }).join('') + '</div>';
     }
     function card(label, n, color, desc, cls) {
       return '<div class="me-card"><span class="me-card-n" style="color:' + color + '">' + num(n || 0) + '</span>' +
@@ -828,8 +889,8 @@
 
     // PDF出力：印刷画面を開く（「PDFに保存」を選ぶとPDFになる）
     function printPanel(name) {
-      document.body.classList.add('me-printing-' + name);
-      var done = function () { document.body.classList.remove('me-printing-' + name); window.removeEventListener('afterprint', done); };
+      document.body.classList.add('me-printing', 'me-printing-' + name);
+      var done = function () { document.body.classList.remove('me-printing', 'me-printing-' + name); window.removeEventListener('afterprint', done); };
       window.addEventListener('afterprint', done);
       if (hotObj) hotObj.invalidateSize();
       setTimeout(function () { window.print(); setTimeout(done, 1000); }, 300);
@@ -853,27 +914,87 @@
         return { id: k, name: nameOf(by, k), n: l.length, km: d, rate: d > 0 ? l.length / d * 100 : null, top: top, c: c };
       });
     }
+    // ランキング（元の「ランキング」画面と同じ形：期間の選択・色分けした横棒・Excel／PDF出力）
+    var rankView = { mode: store.get('rankMode') || 'count' };
+    function monthRange(v) {   // 'YYYY-MM' → その月の1日〜末日（今月は今日まで）
+      var p = String(v).split('-'), from = new Date(+p[0], +p[1] - 1, 1), to = new Date(+p[0], +p[1], 0);
+      if (to > today()) to = today();
+      return { from: from, to: to };
+    }
+    function rankPeriods() {
+      var t = today(), y = addDays(t, -1);
+      return {
+        yesterday: { from: y, to: y },
+        week: { from: presetFrom(7), to: t },
+        month: { from: new Date(t.getFullYear(), t.getMonth() - 1, t.getDate() + 1), to: t }
+      };
+    }
+    function rankRows(list) {
+      var per = rankView.mode === 'per100';
+      var rows = entityRows('device', list);
+      rows.forEach(function (x) { x.val = per ? (x.rate == null ? -1 : x.rate) : x.n; });
+      rows.sort(function (a, b) { return b.val - a.val || b.n - a.n || a.name.localeCompare(b.name, 'ja'); });
+      return rows;
+    }
     function renderRank(list) {
-      var by = view.by, rows = entityRows(by, list), keys = presentKeys(list);
-      rows.sort(function (a, b) { return (b.rate == null ? -1 : b.rate) - (a.rate == null ? -1 : a.rate) || b.n - a.n; });
-      var html = '<div class="me-tools">' + seg() + '<span class="me-sub">走行100kmあたりの警報件数が多い順。行をクリックすると' + (USE_DRIVER ? 'ドライバー分析' : '車両分析') + 'を開きます。※は走行50km未満（参考）</span></div>';
-      if (!rows.length) { $('me-p-rank').innerHTML = html + '<div class="me-box me-empty">データがありません</div>'; bindSeg(); return; }
-      html += '<div class="me-tablewrap"><table class="me-table"><thead><tr><th>順位</th><th>' + (by === 'device' ? '車両' : 'ドライバー') + '</th>' +
-        '<th class="r">警報合計</th><th class="r">走行距離</th><th class="r">100kmあたり</th><th>最多警報</th>' +
-        keys.map(function (k) { return '<th class="r" title="' + esc(TYPE[k].label) + '">' + esc(TYPE[k].label.replace('シールド+ ', 'S+ ')) + '</th>'; }).join('') +
-        '</tr></thead><tbody>' + rows.map(function (r, i) {
-          return '<tr class="click" data-who="' + esc(r.id) + '"><td><span class="me-rankno' + (i < 3 && r.n ? ' top' : '') + '">' + (i + 1) + '</span></td>' +
-            '<td>' + esc(r.name) + '</td><td class="r"><b>' + num(r.n) + '</b></td>' +
-            '<td class="r">' + num(r.km) + 'km' + (r.km < 50 ? ' <span class="me-sub" title="走行が50km未満のため参考値です">※</span>' : '') + '</td>' +
-            '<td class="r"><b>' + (r.rate == null ? '–' : f2(r.rate)) + '</b></td>' +
-            '<td>' + (r.top ? '<span class="me-tag" style="background:' + TYPE[r.top].color + '">' + esc(TYPE[r.top].label) + '</span>' : '<span class="me-sub">–</span>') + '</td>' +
-            keys.map(function (k) { return '<td class="r">' + (r.c[k] || '<span class="me-sub">0</span>') + '</td>'; }).join('') + '</tr>';
-        }).join('') + '</tbody></table></div>';
+      var r = range(), keys = presentKeys(list), per = rankView.mode === 'per100';
+      var P = rankPeriods(), cur = ymd(r.from) + '_' + ymd(r.to), on = '';
+      Object.keys(P).forEach(function (k) { if (ymd(P[k].from) + '_' + ymd(P[k].to) === cur) on = k; });
+      var mv = r.from.getDate() === 1 && ymd(monthRange(ymd(r.from).slice(0, 7)).to) === ymd(r.to) ? ymd(r.from).slice(0, 7) : '';
+      var html = '<div class="me-sumbar"><div><strong>警報ランキング</strong><span>' + (COMPANY_GROUP ? esc(COMPANY_GROUP) + '・' : '') + '車両ごとの警報（' + ymd(r.from).replace(/-/g, '/') + '〜' + ymd(r.to).replace(/-/g, '/') + '・' + data.days + '日間）</span></div>' +
+        '<span class="me-btns"><button type="button" class="me-btn" id="me-rank-xlsx">Excel出力</button><button type="button" class="me-btn me-btn-strong" id="me-rank-pdf">PDF出力</button></span></div>';
+      html += '<div class="me-rank-tools">' +
+        '<label class="me-month' + (mv ? ' on' : '') + '">月を選択 <input type="month" id="me-rank-month" value="' + mv + '" max="' + ymd(today()).slice(0, 7) + '"></label>' +
+        '<span class="me-seg" id="me-rank-period">' +
+        [['yesterday', '昨日'], ['week', '過去1週間'], ['month', '過去1ヵ月']].map(function (p) {
+          return '<button type="button" data-p="' + p[0] + '" class="' + (on === p[0] ? 'on' : '') + '">' + p[1] + '</button>';
+        }).join('') + '</span>' +
+        '<span class="me-seg" id="me-rank-mode"><button type="button" data-mode="count" class="' + (per ? '' : 'on') + '">警報実数</button><button type="button" data-mode="per100" class="' + (per ? 'on' : '') + '">100kmあたり</button></span></div>';
+      var rows = rankRows(list);
+      if (!rows.length) { $('me-p-rank').innerHTML = html + '<div class="me-box me-empty">この期間・条件の警報はありません</div>'; bindRank(rows, keys); return; }
+      var total = list.length, km = data.km.cur.all;
+      html += '<div class="me-box me-rank-box"><div class="me-boxhead"><h2>車両別の警報<small>' + (per ? '走行100kmあたりの警報件数' : '警報の件数') + 'が多い順・' + rows.length + '台・合計 ' + num(total) + '件' +
+        (km ? '（100kmあたり ' + f2(total / km * 100) + '件）' : '') + '</small></h2></div>' +
+        legend(keys) + rankBars(rows, keys, per) +
+        '<p class="me-sub me-rank-note">行をクリックすると、その車両の車両分析を開きます。' + (per ? '走行が50km未満の車両は、100kmあたりの値が大きく出やすいので参考にしてください。' : '') + '</p></div>';
       $('me-p-rank').innerHTML = html;
-      bindSeg();
-      Array.prototype.forEach.call(document.querySelectorAll('#me-p-rank tr[data-who]'), function (tr) {
-        tr.addEventListener('click', function () { view.who = tr.dataset.who; view.tab = 'driver'; store.set('tab', 'driver'); render(); window.scrollTo(0, 0); });
+      bindRank(rows, keys);
+    }
+    function setRange(from, to) {
+      $('me-from').value = ymd(from); $('me-to').value = ymd(to);
+      markPresets(); load();
+    }
+    function bindRank(rows, keys) {
+      $('me-rank-pdf').addEventListener('click', function () { printPanel('rank'); });
+      $('me-rank-xlsx').addEventListener('click', function () { exportRankXlsx(rows, keys); });
+      $('me-rank-month').addEventListener('change', function () { if (this.value) { var m = monthRange(this.value); setRange(m.from, m.to); } });
+      Array.prototype.forEach.call(document.querySelectorAll('#me-rank-period button'), function (b) {
+        b.addEventListener('click', function () { var p = rankPeriods()[b.dataset.p]; setRange(p.from, p.to); });
       });
+      Array.prototype.forEach.call(document.querySelectorAll('#me-rank-mode button'), function (b) {
+        b.addEventListener('click', function () { rankView.mode = b.dataset.mode; store.set('rankMode', rankView.mode); render(); });
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('#me-p-rank .me-rankrow[data-who]'), function (row) {
+        row.addEventListener('click', function () { view.who = row.dataset.who; view.tab = 'driver'; store.set('tab', 'driver'); render(); window.scrollTo(0, 0); });
+      });
+    }
+    function exportRankXlsx(rows, keys) {
+      var r = range(), aoa = [
+        ['モービルアイ警報ランキング' + (COMPANY_GROUP ? '（' + COMPANY_GROUP + '）' : '')],
+        ['期間', ymd(r.from).replace(/-/g, '/') + '〜' + ymd(r.to).replace(/-/g, '/') + '（' + data.days + '日間）'],
+        ['並び順', rankView.mode === 'per100' ? '走行100kmあたりの警報件数が多い順' : '警報の件数が多い順'],
+        [],
+        ['順位', '車両', '警報合計', '走行距離（km）', '100kmあたり（件）'].concat(keys.map(function (k) { return TYPE[k].label; }))
+      ];
+      var head = aoa.length - 1;
+      rows.forEach(function (x, i) {
+        aoa.push([i + 1, x.name, x.n, Math.round(x.km * 10) / 10, x.rate == null ? '' : Math.round(x.rate * 100) / 100].concat(keys.map(function (k) { return x.c[k] || 0; })));
+      });
+      var blob = xlsxBlob('ランキング', aoa, { boldRows: [0, head], widths: [6, 22, 10, 14, 16].concat(keys.map(function () { return 14; })) });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'モービルアイ警報ランキング_' + ymd(r.from) + '_' + ymd(r.to) + '.xlsx';
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     }
     function seg() {
       if (!USE_DRIVER) return '';

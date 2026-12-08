@@ -145,7 +145,7 @@ table.me-table { border-collapse: collapse; width: 100%; min-width: 720px; }
 }
 
 /* 対象の会社（グループ） */
-.me-company { background: #fff; color: #e60012; border-radius: 6px; padding: 3px 12px 4px; margin-left: 10px; white-space: nowrap; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif; font-size: 21px; font-weight: 900; letter-spacing: .02em; line-height: 1.15; -webkit-text-stroke: .9px #e60012; paint-order: stroke fill; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.me-company { color: #e60012; padding: 0 4px; white-space: nowrap; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif; font-size: 20px; font-weight: 900; letter-spacing: .02em; line-height: 1.15; -webkit-text-stroke: .8px #e60012; paint-order: stroke fill; }
 
 /* 警報一覧＋地図 */
 .me-split { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr); gap: 12px; align-items: start; }

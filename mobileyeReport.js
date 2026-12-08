@@ -10,7 +10,7 @@
   window.geotab = window.geotab || {};
   geotab.addin = geotab.addin || {};
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
 
   // ドライバーを表示するか（運転手を MyGeotab で確定しない運用のため、表示しない＝車両だけで見る）
   var USE_DRIVER = false;
@@ -65,6 +65,23 @@
     shPdzR: 'シールド+（右後方の危険ゾーン）が多い：発進・右折前に車両の右側の歩行者・自転車を確認',
     shOther: 'シールド+の警報が多い：発進・右左折前に車両の周りを確認',
     other:  'モービルアイの警報が多い：警報の内容を確認し、運転を振り返る'
+  };
+
+  // 教育レポートの指導ポイント（what：警報の意味、points：確認すること）
+  var EDU = {
+    fcw:    { what: '前の車にこのままでは衝突するおそれがある時に鳴る警報です。', points: ['前の車との距離を十分にとる', '前の車のブレーキランプに早めに気づけるよう、先の交通まで見る', 'スマートフォン・機器の操作などのわき見をしない'] },
+    ufcw:   { what: '渋滞や発進の時など、低い速度で前の車に近づきすぎた時に鳴る警報です。', points: ['発進の前に、前の車が動いたことを確かめる', '渋滞中も前の車との間をあける', '停車中のわき見・考えごとに注意する'] },
+    hmw:    { what: '前の車との車間時間（追いつくまでの時間）が短い時に鳴る警報です。', points: ['車間時間2秒以上を目安にする（前の車が通った目印を「ゼロ、イチ、ニ」と数えてから通過）', '雨・夜間・高速道路では、さらに車間をとる', '割り込まれても、車間をとり直す'] },
+    ldwL:   { what: 'ウインカーを出さずに、左側の車線をはみ出した時に鳴る警報です。', points: ['左に寄る時・車線を変える時はウインカーを出す', '視線を遠くに置き、車線の中央を保つ', '疲れ・眠気がある時は早めに休憩する'] },
+    ldwR:   { what: 'ウインカーを出さずに、右側の車線をはみ出した時に鳴る警報です。', points: ['右に寄る時・車線を変える時はウインカーを出す', '視線を遠くに置き、車線の中央を保つ', '疲れ・眠気がある時は早めに休憩する'] },
+    ldw:    { what: 'ウインカーを出さずに車線をはみ出した時に鳴る警報です。', points: ['車線を変える時はウインカーを出す', '視線を遠くに置き、車線の中央を保つ', '疲れ・眠気がある時は早めに休憩する'] },
+    pcw:    { what: '前方の歩行者・自転車にこのままでは衝突するおそれがある時に鳴る警報です。', points: ['交差点・生活道路・バス停の付近では速度を落とす', '横断歩道の手前では、歩行者がいないかを必ず確かめる', '夕方・夜間は歩行者が見えにくいことを意識する'] },
+    shPcwL: { what: '車両の左後方（左側面）の歩行者・自転車と衝突するおそれがある時に鳴る、シールドプラスの警報です。', points: ['左折する時は、ミラーと目視で左後方の巻き込みを確認する', '左折の前に、十分に左に寄り、速度を落とす', 'バス停の発着時は、車両の左側の乗客・自転車に注意する'] },
+    shPcwR: { what: '車両の右後方（右側面）の歩行者・自転車と衝突するおそれがある時に鳴る、シールドプラスの警報です。', points: ['右折・車線変更の時は、ミラーと目視で右後方を確認する', '右折の時は、横断歩道を渡る歩行者・自転車に注意する', 'ハンドルを切る前に、もう一度後方を確認する'] },
+    shPdzL: { what: '車両の左側の危険ゾーン（死角）に歩行者・自転車がいる時に鳴る、シールドプラスの警報です。', points: ['発進・左折の前に、車両の左側に人や自転車がいないかを確かめる', 'バス停を発車する時は、ミラーと目視で左側を確認する', '警報が鳴ったら、すぐに止まれる速度で動く'] },
+    shPdzR: { what: '車両の右側の危険ゾーン（死角）に歩行者・自転車がいる時に鳴る、シールドプラスの警報です。', points: ['発進・右折の前に、車両の右側に人や自転車がいないかを確かめる', '車線変更・右折の前に、ミラーと目視で右側を確認する', '警報が鳴ったら、すぐに止まれる速度で動く'] },
+    shOther: { what: '車両の周りの歩行者・自転車に近づいた時に鳴る、シールドプラスの警報です。', points: ['発進・右左折の前に、車両の周りを確かめる', 'ミラーと目視で死角を確認する'] },
+    other:  { what: 'モービルアイが危険を知らせた警報です。', points: ['警報が鳴った場面を振り返り、原因を確かめる'] }
   };
 
   // ルール名から警報の種類を決める（ME のルールでなければ null）
@@ -277,7 +294,7 @@
     opt = opt || {};
     var id = 'c' + (++chartSeq);
     CHARTS[id] = { labels: labels, series: series, fmt: opt.fmt };
-    var W = 760, H = opt.h || 220, ml = 36, mr = 8, mt = 10, mb = 28;
+    var W = opt.w || 760, H = opt.h || 220, ml = 36, mr = 8, mt = 10, mb = 28;
     var n = labels.length, totals = labels.map(function (_, i) { return series.reduce(function (a, s) { return a + (s.values[i] || 0); }, 0); });
     var max = Math.max.apply(null, totals.concat([1]));
     var step = max <= 5 ? 1 : Math.pow(10, Math.floor(Math.log10(max))) * (max / Math.pow(10, Math.floor(Math.log10(max))) > 5 ? 2 : 1);
@@ -478,9 +495,10 @@
       $('me-count').textContent = num(list.length) + ' 件';
       $('me-tab-n').textContent = '(' + num(list.length) + ')';
       Array.prototype.forEach.call(document.querySelectorAll('.me-tab'), function (b) { b.classList.toggle('on', b.dataset.tab === view.tab); });
-      ['list', 'summary', 'rank', 'driver'].forEach(function (k) { $('me-p-' + k).hidden = k !== view.tab; });
+      ['list', 'summary', 'rank', 'driver', 'edu'].forEach(function (k) { $('me-p-' + k).hidden = k !== view.tab; });
       if (view.tab === 'list') renderList(list);
       else if (view.tab === 'summary') renderSummary(list);
+      else if (view.tab === 'edu') renderEdu(list);
       else if (view.tab === 'rank') renderRank(list);
       else renderDriver(list);
       renderRules();
@@ -916,6 +934,7 @@
       var done = function () { document.body.classList.remove('me-printing', 'me-printing-' + name); window.removeEventListener('afterprint', done); };
       window.addEventListener('afterprint', done);
       if (hotObj) hotObj.invalidateSize();
+      if (eduObj) eduObj.invalidateSize();
       setTimeout(function () { window.print(); setTimeout(done, 1000); }, 300);
     }
     function dayFmt(lb, i) { var d = addDays(data.from, i); return md(d) + '（' + WD[d.getDay()] + '）'; }
@@ -1096,6 +1115,165 @@
         var s = $('me-corr-' + ax); if (s) s.addEventListener('change', function () { anaView[ax] = this.value; store.set('corr' + ax.toUpperCase(), this.value); render(); });
       });
       fillAddrs(recent);
+    }
+
+    // ----- 教育レポート（車両ごとに A4 1枚の振り返りシート） -----
+    function renderEdu(list) {
+      var rows = entityRows('device', list).sort(function (a, b) { return a.name.localeCompare(b.name, 'ja'); });
+      if (view.who && !rows.some(function (r) { return r.id === view.who; })) view.who = null;
+      if (!view.who && rows.length) view.who = rows.slice().sort(function (a, b) { return b.n - a.n; })[0].id;
+      var html = '<div class="me-pick me-edu-tools"><h2>教育レポート</h2><span class="me-sub">車両ごとの安全運転 振り返りシート（A4 1枚）。印刷して乗務員への指導に使えます</span>' +
+        '<label>車両 <select id="me-edu-who">' + rows.map(function (r) {
+          return '<option value="' + esc(r.id) + '"' + (r.id === view.who ? ' selected' : '') + '>' + esc(r.name) + '（' + r.n + '件）</option>';
+        }).join('') + '</select></label>' +
+        (rows.length ? '<button type="button" class="me-btn me-btn-strong" id="me-edu-pdf">印刷 / PDF出力</button>' : '') + '</div>';
+      if (!view.who) { $('me-p-edu').innerHTML = html + '<div class="me-box me-empty">データがありません</div>'; return; }
+
+      var me = list.filter(function (e) { return e.dev === view.who; });
+      var prev = evs(data.prevEvents).filter(function (e) { return e.dev === view.who; });
+      var row = rows.filter(function (r) { return r.id === view.who; })[0];
+      var km = row.km, prevKm = data.km.prev.dev[view.who] || 0;
+      var fleetRate = data.km.cur.all ? list.length / data.km.cur.all * 100 : null;
+      var rate = km > 0 ? me.length / km * 100 : null, prevRate = prevKm > 0 ? prev.length / prevKm * 100 : null;
+      var r = range(), prevTo = addDays(r.from, -1), prevFrom = addDays(r.from, -data.days);
+      var cc = countBy(me, function (e) { return e.type; }), pc = countBy(prev, function (e) { return e.type; });
+      var keys = TYPES.filter(function (t) { return cc[t.key] || pc[t.key]; }).map(function (t) { return t.key; })
+        .sort(function (a, b) { return (cc[b] || 0) - (cc[a] || 0) || (pc[b] || 0) - (pc[a] || 0); });
+      var maxC = Math.max.apply(null, keys.map(function (k) { return Math.max(cc[k] || 0, pc[k] || 0); }).concat([1]));
+      function diff(c, p) {
+        var d = c - p; if (!d) return '<span class="me-sub">±0</span>';
+        return '<span class="' + (d > 0 ? 'me-up' : 'me-down') + '">' + (d > 0 ? '▲ +' : '▼ ') + d + '</span>';
+      }
+      var ymdS = function (d) { return ymd(d).replace(/-/g, '/'); };
+
+      var p = '<div class="me-edu-page" id="me-edu-page">';
+      // 見出し
+      p += '<div class="me-edu-head"><div><h1>安全運転 振り返りシート</h1><span>モービルアイ警報から見た運転の傾向</span></div>' +
+        '<table class="me-edu-meta"><tr><th>車両</th><td><b>' + esc(row.name) + '</b></td></tr>' +
+        (COMPANY_GROUP ? '<tr><th>会社</th><td>' + esc(COMPANY_GROUP) + '</td></tr>' : '') +
+        '<tr><th>対象期間</th><td>' + ymdS(r.from) + '〜' + ymdS(r.to) + '（' + data.days + '日間）</td></tr>' +
+        '<tr><th>作成日</th><td>' + ymdS(today()) + '</td></tr></table></div>';
+      // 数字
+      var ch = changeText(me.length, prev.length), top = keys.length && cc[keys[0]] ? keys[0] : null;
+      p += '<div class="me-edu-kpis">' +
+        eduKpi('警報の合計', num(me.length) + '件', ch.text, ch.cls) +
+        eduKpi('走行100kmあたり', rate == null ? '–' : f2(rate) + '件', fleetRate != null ? '全車両の平均 ' + f2(fleetRate) + '件' : '', rate != null && fleetRate && rate > fleetRate * 1.2 ? 'up' : rate != null && fleetRate && rate < fleetRate * 0.8 ? 'down' : '') +
+        eduKpi('走行距離', num(km) + 'km', prevKm ? '前の期間 ' + num(prevKm) + 'km' : '') +
+        eduKpi('いちばん多い警報', top ? TYPE[top].label : 'なし', top ? cc[top] + '件（' + Math.round(cc[top] / me.length * 100) + '%）' : '') +
+        '</div>';
+      // 種類別：今回と前回（左）、時間帯・曜日（右）
+      p += '<div class="me-edu-grid"><div class="me-edu-sec"><h2>警報の種類別　今回と前回の比べ</h2>' +
+        (keys.length ? '<table class="me-edu-table"><thead><tr><th>警報の種類</th><th class="r">今回</th><th class="r">前回</th><th class="r">増減</th><th class="me-edu-barcol"></th></tr></thead><tbody>' +
+          keys.map(function (k) {
+            var c = cc[k] || 0, pv = pc[k] || 0;
+            return '<tr><td><i class="me-dotc" style="background:' + TYPE[k].color + '"></i>' + esc(TYPE[k].label) + '</td><td class="r"><b>' + c + '</b></td><td class="r">' + pv + '</td><td class="r">' + diff(c, pv) + '</td>' +
+              '<td class="me-edu-barcol"><span class="me-edu-bar now" style="width:' + (c / maxC * 100) + '%;background:' + TYPE[k].color + '"></span><span class="me-edu-bar before" style="width:' + (pv / maxC * 100) + '%"></span></td></tr>';
+          }).join('') + '<tr class="me-edu-total"><td>合計</td><td class="r"><b>' + me.length + '</b></td><td class="r">' + prev.length + '</td><td class="r">' + diff(me.length, prev.length) + '</td><td class="me-edu-barcol me-sub">色の棒＝今回、灰色＝前回</td></tr></tbody></table>' +
+          '<p class="me-sub me-edu-note">前回＝すぐ前の同じ長さの期間（' + ymdS(prevFrom) + '〜' + ymdS(prevTo) + '）' + (prevRate != null && rate != null ? '。100kmあたりは 前回 ' + f2(prevRate) + '件 → 今回 ' + f2(rate) + '件' : '') + '</p>'
+          : '<p>この期間・前の期間とも警報はありません。</p>') + '</div>';
+      // 時間帯・曜日
+      var hc = hourCounts(me), wd = [0, 0, 0, 0, 0, 0, 0];
+      me.forEach(function (e) { wd[(new Date(e.t).getDay() + 6) % 7]++; });
+      p += '<div>' +
+        '<div class="me-edu-sec"><h2>時間帯別</h2>' + vbars(hourLabels(), [{ name: '警報', color: '#25477b', values: hc }], { w: 380, h: 120, maxLabels: 12, fmt: hourFmt }) + eduWhen(hc, me.length) + '</div>' +
+        '<div class="me-edu-sec"><h2>曜日別</h2>' + vbars(['月', '火', '水', '木', '金', '土', '日'], [{ name: '警報', color: '#25477b', values: wd }], { w: 380, h: 120, maxLabels: 12, fmt: function (lb) { return lb + '曜日'; } }) + eduWday(wd, me.length) + '</div></div></div>';
+      // 場所
+      p += '<div class="me-edu-sec"><h2>警報の多い場所</h2><div class="me-edu-two me-edu-mapwrap">' +
+        '<div class="me-edu-mapslot" id="me-edu-mapslot"><div id="me-edu-note" class="me-mapnote" hidden></div></div>' +
+        '<div id="me-edu-spots" class="me-edu-spots"><p class="me-sub">場所を調べています…</p></div></div></div>';
+      // 指導ポイント
+      var focus = keys.filter(function (k) { return cc[k]; }).slice(0, 3);
+      p += '<div class="me-edu-sec"><h2>指導ポイント</h2>' + (focus.length ? '<div class="me-edu-points">' + focus.map(function (k) {
+        var g = EDU[k] || EDU.other, c = cc[k], pv = pc[k] || 0;
+        return '<div class="me-edu-point" style="border-color:' + TYPE[k].color + '"><div class="me-edu-ph"><span class="me-tag" style="background:' + TYPE[k].color + '">' + esc(TYPE[k].label) + '</span>' +
+          '<b>' + c + '件</b><span class="me-sub">（前回 ' + pv + '件）</span></div><p>' + esc(g.what) + '</p><ul>' +
+          g.points.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+      }).join('') + '</div>' : '<p>この期間の警報はありません。この調子で安全運転を続けましょう。</p>') +
+        eduExtra(me, hc, rate, fleetRate, km) + '</div>';
+      // 確認欄（手書き）
+      p += '<div class="me-edu-sign"><div><span>指導日</span><i></i></div><div><span>指導者</span><i></i></div><div><span>乗務員</span><i></i></div></div>' +
+        '<div class="me-edu-memo"><span>振り返りメモ（乗務員の気づき・次の目標）</span><i></i></div>';
+      p += '</div>';
+      $('me-p-edu').innerHTML = html + p;
+      $('me-edu-who').addEventListener('change', function () { view.who = this.value; render(); });
+      $('me-edu-pdf').addEventListener('click', function () { printPanel('edu'); });
+      attachEduMap(me);
+    }
+    function eduKpi(label, value, sub, cls) {
+      return '<div class="me-edu-kpi"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong>' + (sub ? '<small class="' + (cls === 'up' ? 'me-up' : cls === 'down' ? 'me-down' : '') + '">' + esc(sub) + '</small>' : '') + '</div>';
+    }
+    function eduWhen(hc, total) {
+      if (!total) return '';
+      var best = 0, bi = 0; for (var h = 0; h < 24; h++) { var s = hc[h] + hc[(h + 1) % 24]; if (s > best) { best = s; bi = h; } }
+      return '<p class="me-edu-cap">多い時間帯：<b>' + bi + '時〜' + ((bi + 2) % 24) + '時</b>（' + best + '件・' + Math.round(best / total * 100) + '%）</p>';
+    }
+    function eduWday(wd, total) {
+      if (!total) return '';
+      var names = ['月', '火', '水', '木', '金', '土', '日'], bi = 0; wd.forEach(function (n, i) { if (n > wd[bi]) bi = i; });
+      return '<p class="me-edu-cap">多い曜日：<b>' + names[bi] + '曜日</b>（' + wd[bi] + '件）</p>';
+    }
+    function eduExtra(me, hc, rate, fleetRate, km) {
+      var items = [];
+      var night = 0; hc.forEach(function (n, h) { if (h >= 22 || h < 5) night += n; });
+      if (me.length >= 5 && night / me.length >= 0.3) items.push('夜間・早朝（22時〜5時）の警報が多くなっています。休憩のとり方や眠気がないかを確認しましょう。');
+      if (rate != null && fleetRate && km >= 50 && rate >= fleetRate * 1.5) items.push('走行100kmあたりの警報が、全車両の平均の ' + f1(rate / fleetRate) + '倍です。警報の場面を一緒に振り返りましょう。');
+      if (rate != null && fleetRate && km >= 50 && rate <= fleetRate * 0.7 && me.length) items.push('走行100kmあたりの警報は、全車両の平均より少なく良好です。この調子を続けましょう。');
+      return items.length ? '<ul class="me-edu-extra">' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '';
+    }
+    // 教育レポートの地図（警報の多い場所）
+    var eduObj = null, eduEl = null, eduLayer = null, eduGen = 0;
+    function eduNote(t) { var n = $('me-edu-note'); if (n) { n.textContent = t || ''; n.hidden = !t; } }
+    function attachEduMap(me) {
+      var slot = $('me-edu-mapslot'); if (!slot) return;
+      if (!window.L) { eduNote('地図を読み込めませんでした（インターネットの接続を確認してください）'); eduSpots([]); return; }
+      if (!eduEl) {
+        eduEl = document.createElement('div'); eduEl.id = 'me-edu-map'; slot.appendChild(eduEl);
+        eduObj = L.map(eduEl, { zoomControl: true }).setView([36.5, 138], 5);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(eduObj);
+        eduLayer = L.layerGroup().addTo(eduObj);
+      } else slot.appendChild(eduEl);
+      var target = me.slice(0, 1000), gen = ++eduGen;
+      setTimeout(function () { eduObj.invalidateSize(); drawEdu(target); }, 0);
+      var need = target.filter(function (e) { return !(e.id in posCache); });
+      if (!need.length) return;
+      eduNote('警報の場所を調べています…（' + num(need.length) + '件）');
+      multiChunk(api, need.map(posCall), 50).then(function (res) {
+        need.forEach(function (e, i) { posCache[e.id] = nearestPos(e, res[i]); });
+        if (gen !== eduGen) return;
+        eduNote(''); drawEdu(target);
+      }).catch(function () { if (gen === eduGen) eduNote('警報の場所を調べられませんでした'); });
+    }
+    function drawEdu(list) {
+      if (!eduObj) return;
+      eduLayer.clearLayers();
+      var spots = hotSpots(list), maxN = spots.length ? spots[0].n : 1;
+      spots.forEach(function (s, i) {
+        var top = Object.keys(s.c).sort(function (a, b) { return s.c[b] - s.c[a]; })[0];
+        var m = L.circleMarker([s.lat, s.lng], { radius: 4 + 11 * Math.sqrt(s.n / maxN), color: '#fff', weight: 1.5, fillColor: TYPE[top].color, fillOpacity: 0.85 });
+        m.bindTooltip(s.n + '件（最多：' + TYPE[top].label + '）');
+        m.addTo(eduLayer);
+        if (i < 3) L.marker([s.lat, s.lng], { icon: L.divIcon({ className: 'me-edu-pin', html: '<span>' + (i + 1) + '</span>', iconSize: [22, 22], iconAnchor: [11, 26] }) }).addTo(eduLayer);
+      });
+      if (spots.length) eduObj.fitBounds(spots.map(function (s) { return [s.lat, s.lng]; }), { padding: [24, 24], maxZoom: 15 });
+      eduSpots(spots.slice(0, 3));
+    }
+    function eduSpots(top) {
+      var box = $('me-edu-spots'); if (!box) return;
+      if (!top.length) { box.innerHTML = '<p class="me-sub">場所が分かる警報はありません</p>'; return; }
+      function draw() {
+        box.innerHTML = '<ol>' + top.map(function (s) {
+          var keys = Object.keys(s.c).sort(function (a, b) { return s.c[b] - s.c[a]; });
+          return '<li><b>' + s.n + '件</b>　' + (s.addr ? esc(s.addr) : '<span class="me-sub">住所を調べています…</span>') + '<br>' +
+            keys.slice(0, 3).map(function (k) { return '<span class="me-tag" style="background:' + TYPE[k].color + '">' + esc(TYPE[k].label) + ' ' + s.c[k] + '</span>'; }).join(' ') + '</li>';
+        }).join('') + '</ol><p class="me-sub">地図の番号は、警報の多い順です。同じ場所で繰り返し警報が出ていないか、道路の状況と合わせて確認しましょう。</p>';
+      }
+      draw();
+      var need = top.filter(function (s) { return !s.addr; });
+      if (!need.length) return;
+      multiCall(api, [['GetAddresses', { coordinates: need.map(function (s) { return { x: s.lng, y: s.lat }; }) }]]).then(function (res) {
+        need.forEach(function (s, j) { var a = res && res[0] && res[0][j]; s.addr = spotAddr[s.key] = ((a && a.formattedAddress) || '').replace(/^日本、\s*/, '') || (s.lat.toFixed(5) + ', ' + s.lng.toFixed(5)); });
+        if ($('me-edu-spots') === box) draw();
+      }).catch(function () { /* 住所なしでも表示は続ける */ });
     }
 
     // ----- 車両分析の部品 -----

@@ -10,7 +10,10 @@
   window.geotab = window.geotab || {};
   geotab.addin = geotab.addin || {};
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
+
+  // ドライバーを表示するか（運転手を MyGeotab で確定しない運用のため、表示しない＝車両だけで見る）
+  var USE_DRIVER = false;
 
   // ===== 対象の会社（グループ） ===============================================
   // このページは、この名前の MyGeotab グループの車両だけを表示する（下のグループに入った車両も含む）。
@@ -315,7 +318,7 @@
     var view = {
       tab: store.get('tab') || 'list',
       types: store.get('types') || [],        // 選んだ種類（空＝すべて）
-      by: store.get('by') || 'driver',        // ランキング・ドライバー分析：driver / device
+      by: USE_DRIVER ? (store.get('by') || 'driver') : 'device',   // ランキング・分析：driver / device
       who: null, q: '', shown: LIST_PAGE
     };
 
@@ -402,14 +405,10 @@
 
     function renderChips() {
       var cnt = {}; data.events.forEach(function (e) { cnt[e.type] = (cnt[e.type] || 0) + 1; });
-      var keys = usedTypes(), html = '', lastGroup = null;
+      // シールドプラスもモービルアイの一部なので、見出しは「モービルアイ」1つだけにする
+      var keys = usedTypes(), html = keys.length ? '<span class="me-group-label">モービルアイ</span>' : '';
       keys.forEach(function (k) {
         var t = TYPE[k];
-        if (t.group !== lastGroup) {
-          if (lastGroup) html += '<span class="me-sep"></span>';
-          html += '<span class="me-group-label">' + GROUP_LABEL[t.group] + '</span>';
-          lastGroup = t.group;
-        }
         var on = view.types.indexOf(k) >= 0, off = view.types.length && !on;
         html += '<button type="button" class="me-chip me-type-chip' + (on ? ' on' : '') + (off ? ' off' : '') + '" data-type="' + k + '">' +
           '<i style="background:' + t.color + '"></i>' + esc(t.label) + ' <span class="n">' + (cnt[k] || 0) + '</span></button>';
@@ -422,19 +421,19 @@
     function renderList(list) {
       var q = view.q.trim().toLowerCase();
       var rows = q ? list.filter(function (e) {
-        return (nameOf('driver', e.drv) + ' ' + nameOf('device', e.dev) + ' ' + TYPE[e.type].label + ' ' + e.rule).toLowerCase().indexOf(q) >= 0;
+        return ((USE_DRIVER ? nameOf('driver', e.drv) + ' ' : '') + nameOf('device', e.dev) + ' ' + TYPE[e.type].label + ' ' + e.rule).toLowerCase().indexOf(q) >= 0;
       }) : list;
       var shown = rows.slice(0, view.shown);
-      var html = '<div class="me-tools"><input type="search" id="me-q" placeholder="ドライバー・車両・警報で絞り込み" value="' + esc(view.q) + '">' +
+      var html = '<div class="me-tools"><input type="search" id="me-q" placeholder="' + (USE_DRIVER ? 'ドライバー・' : '') + '車両・警報で絞り込み" value="' + esc(view.q) + '">' +
         '<span class="me-sub">' + num(rows.length) + '件' + (rows.length > shown.length ? '（先頭 ' + num(shown.length) + '件を表示）' : '') + '</span>' +
         '<span class="me-spacer"></span><button type="button" class="me-btn" id="me-csv">CSV出力</button></div>';
       if (!rows.length) { $('me-p-list').innerHTML = html + '<div class="me-box me-empty">この期間・条件の警報はありません</div>'; bindListTools(); return; }
-      html += '<div class="me-tablewrap"><table class="me-table"><thead><tr><th>日時</th><th>警報</th><th>ドライバー</th><th>車両</th><th class="r">継続時間</th><th>ルール名</th><th>場所</th></tr></thead><tbody>' +
+      html += '<div class="me-tablewrap"><table class="me-table"><thead><tr><th>日時</th><th>警報</th>' + (USE_DRIVER ? '<th>ドライバー</th>' : '') + '<th>車両</th><th class="r">継続時間</th><th>ルール名</th><th>場所</th></tr></thead><tbody>' +
         shown.map(function (e) {
           var t = TYPE[e.type];
           return '<tr><td>' + dt(e.t) + ' <span class="me-sub">(' + WD[new Date(e.t).getDay()] + ')</span></td>' +
             '<td><span class="me-tag" style="background:' + t.color + '">' + esc(t.label) + '</span></td>' +
-            '<td>' + esc(nameOf('driver', e.drv)) + '</td><td>' + esc(nameOf('device', e.dev)) + '</td>' +
+            (USE_DRIVER ? '<td>' + esc(nameOf('driver', e.drv)) + '</td>' : '') + '<td>' + esc(nameOf('device', e.dev)) + '</td>' +
             '<td class="r">' + (e.sec != null ? f1(e.sec) + '秒' : '<span class="me-sub">–</span>') + '</td>' +
             '<td class="me-sub">' + esc(e.rule) + '</td>' +
             '<td><button type="button" class="me-maplink" data-ev="' + esc(e.id) + '" title="警報の時刻の位置を調べて、Googleマップで開きます">地図</button></td></tr>';
@@ -450,10 +449,10 @@
       $('me-csv').addEventListener('click', function () { exportCsv(rows || []); });
     }
     function exportCsv(rows) {
-      var head = ['日時', '曜日', '警報', 'グループ', 'ドライバー', '車両', '継続時間（秒）', 'ルール名'];
+      var head = ['日時', '曜日', '警報'].concat(USE_DRIVER ? ['ドライバー'] : [], ['車両', '継続時間（秒）', 'ルール名']);
       var lines = [head].concat(rows.map(function (e) {
         var t = TYPE[e.type];
-        return [dt(e.t), WD[new Date(e.t).getDay()], t.label, GROUP_LABEL[t.group], nameOf('driver', e.drv), nameOf('device', e.dev), e.sec != null ? f1(e.sec) : '', e.rule];
+        return [dt(e.t), WD[new Date(e.t).getDay()], t.label].concat(USE_DRIVER ? [nameOf('driver', e.drv)] : [], [nameOf('device', e.dev), e.sec != null ? f1(e.sec) : '', e.rule]);
       })).map(function (r) { return r.map(function (c) { c = String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); });
       var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' });
       var a = document.createElement('a'), r = range();
@@ -568,7 +567,7 @@
     function renderRank(list) {
       var by = view.by, rows = entityRows(by, list), keys = presentKeys(list);
       rows.sort(function (a, b) { return (b.rate == null ? -1 : b.rate) - (a.rate == null ? -1 : a.rate) || b.n - a.n; });
-      var html = '<div class="me-tools">' + seg() + '<span class="me-sub">走行100kmあたりの警報件数が多い順。行をクリックするとドライバー分析を開きます。※は走行50km未満（参考）</span></div>';
+      var html = '<div class="me-tools">' + seg() + '<span class="me-sub">走行100kmあたりの警報件数が多い順。行をクリックすると' + (USE_DRIVER ? 'ドライバー分析' : '車両分析') + 'を開きます。※は走行50km未満（参考）</span></div>';
       if (!rows.length) { $('me-p-rank').innerHTML = html + '<div class="me-box me-empty">データがありません</div>'; bindSeg(); return; }
       html += '<div class="me-tablewrap"><table class="me-table"><thead><tr><th>順位</th><th>' + (by === 'device' ? '車両' : 'ドライバー') + '</th>' +
         '<th class="r">警報合計</th><th class="r">走行距離</th><th class="r">100kmあたり</th><th>最多警報</th>' +
@@ -588,6 +587,7 @@
       });
     }
     function seg() {
+      if (!USE_DRIVER) return '';
       return '<span class="me-seg"><button type="button" data-by="driver" class="' + (view.by === 'driver' ? 'on' : '') + '">人</button>' +
         '<button type="button" data-by="device" class="' + (view.by === 'device' ? 'on' : '') + '">車両</button></span>';
     }
@@ -603,7 +603,7 @@
       if (view.who && !rows.some(function (r) { return r.id === view.who; })) view.who = null;
       if (!view.who && rows.length) view.who = rows.slice().sort(function (a, b) { return b.n - a.n; })[0].id;
       var html = '<div class="me-pick"><h2>' + (by === 'device' ? '車両分析' : 'ドライバー分析') + '</h2>' +
-        '<span class="me-sub">モービルアイ・シールドプラスの警報と走行距離から分析</span>' + seg() +
+        '<span class="me-sub">モービルアイの警報と走行距離から分析</span>' + seg() +
         '<label>' + (by === 'device' ? '車両' : 'ドライバー') + ' <select id="me-who">' +
         rows.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === view.who ? ' selected' : '') + '>' + esc(r.name) + '（' + r.n + '件）</option>'; }).join('') +
         '</select></label></div>';
@@ -629,7 +629,9 @@
           '<div class="me-box"><h2>警報の種類別</h2>' + hbars(tr, '件') + '</div>' +
           '<div class="me-box"><h2>日別の推移</h2>' + vbars(dayLabels().map(md), dailySeries(me, keys), { maxLabels: 16, fmt: dayFmt }) + legend(keys) + '</div>' +
           '<div class="me-box"><h2>時間帯別</h2>' + vbars(hourLabels(), hourSeries(me, keys), { fmt: hourFmt }) + legend(keys) + '</div>' +
-          '<div class="me-box"><h2>' + (by === 'device' ? 'この車両を運転したドライバー' : 'このドライバーが運転した車両') + '</h2>' + hbars(whoRows(me, by), '件') + '</div>' +
+          (USE_DRIVER
+            ? '<div class="me-box"><h2>' + (by === 'device' ? 'この車両を運転したドライバー' : 'このドライバーが運転した車両') + '</h2>' + hbars(whoRows(me, by), '件') + '</div>'
+            : '<div class="me-box"><h2>曜日別</h2>' + vbars(['月', '火', '水', '木', '金', '土', '日'], wdSeries(me, keys), { fmt: function (lb) { return lb + '曜日'; } }) + legend(keys) + '</div>') +
           '</div>';
       }
       $('me-p-driver').innerHTML = html;

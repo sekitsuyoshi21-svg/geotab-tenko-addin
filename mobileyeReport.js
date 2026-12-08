@@ -350,8 +350,10 @@
       var r = range();
       msg('読み込み中…');
       loadData(api, state, r.from, r.to).then(function (raw) {
+        var sameRange = data && data.from.getTime() === raw.from.getTime() && data.end.getTime() === raw.end.getTime();
         data = build(raw);
         loading = false;
+        if (!sameRange) { mapFitted = false; mapSel = null; }   // 期間を変えた時は、地図を警報の範囲に合わせ直す
         msg(data.rules.length ? '' : 'モービルアイのルールが見つかりません。MyGeotab のルール画面で「ME…」のルールがあるか確認してください。', !data.rules.length);
         $('me-updated').textContent = '更新 ' + hms(new Date());
         setLive();
@@ -425,22 +427,169 @@
       }) : list;
       var shown = rows.slice(0, view.shown);
       var html = '<div class="me-tools"><input type="search" id="me-q" placeholder="' + (USE_DRIVER ? 'ドライバー・' : '') + '車両・警報で絞り込み" value="' + esc(view.q) + '">' +
-        '<span class="me-sub">' + num(rows.length) + '件' + (rows.length > shown.length ? '（先頭 ' + num(shown.length) + '件を表示）' : '') + '</span>' +
         '<span class="me-spacer"></span><button type="button" class="me-btn" id="me-csv">CSV出力</button></div>';
-      if (!rows.length) { $('me-p-list').innerHTML = html + '<div class="me-box me-empty">この期間・条件の警報はありません</div>'; bindListTools(); return; }
-      html += '<div class="me-tablewrap"><table class="me-table"><thead><tr><th>日時</th><th>警報</th>' + (USE_DRIVER ? '<th>ドライバー</th>' : '') + '<th>車両</th><th class="r">継続時間</th><th>ルール名</th><th>場所</th></tr></thead><tbody>' +
-        shown.map(function (e) {
-          var t = TYPE[e.type];
-          return '<tr><td>' + dt(e.t) + ' <span class="me-sub">(' + WD[new Date(e.t).getDay()] + ')</span></td>' +
-            '<td><span class="me-tag" style="background:' + t.color + '">' + esc(t.label) + '</span></td>' +
-            (USE_DRIVER ? '<td>' + esc(nameOf('driver', e.drv)) + '</td>' : '') + '<td>' + esc(nameOf('device', e.dev)) + '</td>' +
-            '<td class="r">' + (e.sec != null ? f1(e.sec) + '秒' : '<span class="me-sub">–</span>') + '</td>' +
-            '<td class="me-sub">' + esc(e.rule) + '</td>' +
-            '<td><button type="button" class="me-maplink" data-ev="' + esc(e.id) + '" title="警報の時刻の位置を調べて、Googleマップで開きます">地図</button></td></tr>';
-        }).join('') + '</tbody></table></div>';
-      if (rows.length > shown.length) html += '<button type="button" class="me-btn me-more" id="me-more">さらに ' + Math.min(LIST_PAGE, rows.length - shown.length) + '件を表示</button>';
+      html += '<div class="me-split"><div class="me-listpane">' +
+        '<div class="me-listhead"><span><b>' + num(rows.length) + ' 件</b> / GPS取得 <span id="me-gps">' + num(gpsCount(rows)) + '</span>件</span>' +
+        (rows.length > shown.length ? '<span class="me-sub">先頭 ' + num(shown.length) + '件を表示</span>' : '') + '</div>';
+      if (!rows.length) html += '<div class="me-empty me-list-empty">この期間・条件の警報はありません</div>';
+      else {
+        html += '<div class="me-tablewrap" id="me-listwrap"><table class="me-table me-listtable"><thead><tr><th>警報種別</th><th>日時</th>' + (USE_DRIVER ? '<th>ドライバー</th>' : '') + '<th>車両</th><th>位置情報</th></tr></thead><tbody>' +
+          shown.map(function (e) {
+            var t = TYPE[e.type];
+            return '<tr class="click' + (e.id === mapSel ? ' sel' : '') + '" data-ev="' + esc(e.id) + '" title="' + esc(e.rule) + (e.sec != null ? '（' + f1(e.sec) + '秒）' : '') + '\nクリックすると右の地図でこの警報の場所を表示します">' +
+              '<td><span class="me-tag" style="background:' + t.color + '">' + esc(t.label) + '</span></td>' +
+              '<td>' + dtShort(e.t) + '</td>' +
+              (USE_DRIVER ? '<td>' + esc(nameOf('driver', e.drv)) + '</td>' : '') + '<td class="me-devcell">' + esc(nameOf('device', e.dev)) + '</td>' +
+              '<td class="me-addrcell" data-addr="' + esc(e.id) + '">' + addrHtml(e) + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+        if (rows.length > shown.length) html += '<button type="button" class="me-btn me-more" id="me-more">さらに ' + Math.min(LIST_PAGE, rows.length - shown.length) + '件を表示</button>';
+      }
+      html += '</div><div class="me-mapslot" id="me-mapslot"><div id="me-mapnote" class="me-mapnote" hidden></div>' +
+        '<div id="me-maphint" class="me-maphint"' + (mapSel ? ' hidden' : '') + '>← 警報を選択すると地図上に表示します</div></div></div>';
       $('me-p-list').innerHTML = html;
       bindListTools(rows);
+      listRows = rows;
+      attachMap(shown);
+    }
+    function dtShort(t) { var d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+    function gpsCount(rows) { return rows.filter(function (e) { return posCache[e.id]; }).length; }
+    // 位置情報の欄：住所 → 調べ中 → 位置情報なし
+    function addrHtml(e) {
+      if (addrCache[e.id]) return '<span title="' + esc(addrCache[e.id]) + '">' + esc(String(addrCache[e.id]).replace(/^日本、\s*/, '')) + '</span>';
+      if (posCache[e.id] === false) return '<span class="me-sub">位置情報なし</span>';
+      return '<span class="me-sub">取得中…</span>';
+    }
+    function refreshAddrCells() {
+      Array.prototype.forEach.call(document.querySelectorAll('#me-p-list td[data-addr]'), function (td) {
+        var e = evById[td.dataset.addr]; if (e) td.innerHTML = addrHtml(e);
+      });
+      var g = $('me-gps'); if (g) g.textContent = num(gpsCount(listRows));
+    }
+    var listRows = [], evById = {};
+
+    // ----- 警報一覧の右の地図 -----
+    // 位置は、警報の時刻の前後30秒の位置記録（LogRecord）からいちばん近いものを使う
+    var mapObj = null, mapEl = null, mapLayer = null, mapMarks = {}, mapSel = null, mapFitted = false, mapGen = 0;
+    var posCache = {};   // 警報ID → {lat, lng, at} / false（位置記録なし）
+    var addrCache = {};
+    function posCall(e) {
+      return ['Get', { typeName: 'LogRecord', search: { deviceSearch: { id: e.dev },
+        fromDate: new Date(e.t - 30000).toISOString(), toDate: new Date(e.t + 30000).toISOString() } }];
+    }
+    function nearestPos(e, recs) {
+      var list = (recs || []).filter(function (p) { return p.latitude && p.longitude; });
+      if (!list.length) return false;
+      list.sort(function (a, b) { return Math.abs(new Date(a.dateTime) - e.t) - Math.abs(new Date(b.dateTime) - e.t); });
+      return { lat: list[0].latitude, lng: list[0].longitude };
+    }
+    function mapNote(text) { var n = $('me-mapnote'); if (n) { n.textContent = text || ''; n.hidden = !text; } }
+    function attachMap(shown) {
+      var slot = $('me-mapslot'); if (!slot) return;
+      if (!window.L) { mapNote('地図を読み込めませんでした（インターネットの接続を確認してください）'); return; }
+      if (!mapEl) {
+        mapEl = document.createElement('div'); mapEl.id = 'me-map';
+        slot.appendChild(mapEl);
+        mapObj = L.map(mapEl, { zoomControl: true }).setView([36.5, 138], 5);   // 最初は日本全体
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(mapObj);
+        mapLayer = L.layerGroup().addTo(mapObj);
+      } else slot.appendChild(mapEl);
+      setTimeout(function () { mapObj.invalidateSize(); }, 0);
+      drawMarks(shown);
+      loadPositions(shown);
+    }
+    // 表示中の警報の位置をまとめて調べる（まだ調べていないものだけ）
+    function loadPositions(shown) {
+      shown.forEach(function (e) { evById[e.id] = e; });
+      var need = shown.filter(function (e) { return !(e.id in posCache); }), gen = ++mapGen;
+      if (!need.length) { refreshAddrCells(); loadAddresses(shown, gen); return; }
+      mapNote('警報の場所を調べています…（' + num(need.length) + '件）');
+      multiChunk(api, need.map(posCall), 50).then(function (res) {
+        need.forEach(function (e, i) { posCache[e.id] = nearestPos(e, res[i]); });
+        if (gen !== mapGen) return;
+        mapNote('');
+        drawMarks(shown); refreshAddrCells(); loadAddresses(shown, gen);
+      }).catch(function () { if (gen === mapGen) mapNote('警報の場所を調べられませんでした'); });
+    }
+    // 場所が分かった警報の住所をまとめて調べる（100件ずつ）
+    function loadAddresses(shown, gen) {
+      var need = shown.filter(function (e) { return posCache[e.id] && !addrCache[e.id]; });
+      if (!need.length) return;
+      var calls = [], groups = [];
+      for (var i = 0; i < need.length; i += 100) {
+        var part = need.slice(i, i + 100); groups.push(part);
+        calls.push(['GetAddresses', { coordinates: part.map(function (e) { return { x: posCache[e.id].lng, y: posCache[e.id].lat }; }) }]);
+      }
+      multiChunk(api, calls, 10).then(function (res) {
+        groups.forEach(function (part, gi) {
+          part.forEach(function (e, j) {
+            var a = res[gi] && res[gi][j], p = posCache[e.id];
+            addrCache[e.id] = (a && a.formattedAddress) || (p.lat.toFixed(5) + ', ' + p.lng.toFixed(5));
+          });
+        });
+        if (gen === mapGen) refreshAddrCells();
+      }).catch(function () {
+        need.forEach(function (e) { var p = posCache[e.id]; addrCache[e.id] = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5); });
+        if (gen === mapGen) refreshAddrCells();
+      });
+    }
+    function drawMarks(shown) {
+      if (!mapObj) return;
+      mapLayer.clearLayers(); mapMarks = {};
+      var pts = [];
+      shown.forEach(function (e) {
+        var p = posCache[e.id]; if (!p) return;
+        var sel = e.id === mapSel;
+        var m = L.circleMarker([p.lat, p.lng], { radius: sel ? 10 : 6, color: '#fff', weight: 2, fillColor: TYPE[e.type].color, fillOpacity: sel ? 1 : 0.85 })
+          .on('click', function () { selectEvent(e.id, false); });
+        m.bindTooltip(TYPE[e.type].label + '　' + dt(e.t));
+        m.addTo(mapLayer); mapMarks[e.id] = m; pts.push([p.lat, p.lng]);
+      });
+      if (mapSel && mapMarks[mapSel]) mapMarks[mapSel].bringToFront();
+      if (!mapFitted && pts.length && !mapSel) { mapObj.fitBounds(pts, { padding: [30, 30], maxZoom: 15 }); mapFitted = true; }
+    }
+    // 一覧の行・地図の点をクリックした時：その警報の場所へ移動して、内容を表示する
+    function selectEvent(evId, fromList) {
+      var e = data.events.filter(function (x) { return x.id === evId; })[0]; if (!e || !mapObj) return;
+      mapSel = evId;
+      var hint = $('me-maphint'); if (hint) hint.hidden = true;
+      Array.prototype.forEach.call(document.querySelectorAll('#me-p-list tr[data-ev]'), function (tr) { tr.classList.toggle('sel', tr.dataset.ev === evId); });
+      if (!fromList) {
+        var tr = document.querySelector('#me-p-list tr[data-ev="' + (window.CSS && CSS.escape ? CSS.escape(evId) : evId) + '"]');
+        if (tr) tr.scrollIntoView({ block: 'nearest' });
+      }
+      var go = function () {
+        var p = posCache[evId];
+        if (!p) { mapLayer && mapObj.closePopup(); mapNote('この警報の位置情報を取得できませんでした'); return; }
+        mapNote('');
+        var shown = Object.keys(mapMarks);
+        if (!mapMarks[evId]) {   // 表示中の一覧にない時（念のため）
+          mapMarks[evId] = L.circleMarker([p.lat, p.lng], { radius: 10, color: '#fff', weight: 2, fillColor: TYPE[e.type].color, fillOpacity: 1 }).addTo(mapLayer);
+        }
+        shown.forEach(function (id) { var m = mapMarks[id]; if (m && m.setRadius) { m.setRadius(id === evId ? 10 : 6); m.setStyle({ fillOpacity: id === evId ? 1 : 0.85 }); } });
+        mapMarks[evId].bringToFront();
+        mapObj.setView([p.lat, p.lng], Math.max(mapObj.getZoom(), 16));
+        var gmap = 'https://www.google.com/maps?q=' + p.lat + ',' + p.lng;
+        var body = function (addr) {
+          return '<div class="me-pop"><b style="color:' + TYPE[e.type].color + '">' + esc(TYPE[e.type].label) + '</b><br>' +
+            esc(dt(e.t)) + '<br>' + esc(nameOf('device', e.dev)) + (e.sec != null ? '（' + f1(e.sec) + '秒）' : '') +
+            '<br><span class="me-sub">' + (addr ? esc(addr) : '住所を調べています…') + '</span>' +
+            '<br><a href="' + gmap + '" target="_blank" rel="noopener">Googleマップで開く</a></div>';
+        };
+        var pop = L.popup({ offset: [0, -6] }).setLatLng([p.lat, p.lng]).setContent(body(addrCache[evId])).openOn(mapObj);
+        if (!addrCache[evId]) {
+          multiCall(api, [['GetAddresses', { coordinates: [{ x: p.lng, y: p.lat }] }]]).then(function (r) {
+            var a = r && r[0] && r[0][0]; addrCache[evId] = (a && a.formattedAddress) || (p.lat.toFixed(5) + ', ' + p.lng.toFixed(5));
+            if (mapSel === evId) pop.setContent(body(addrCache[evId]));
+            refreshAddrCells();
+          }).catch(function () { addrCache[evId] = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5); if (mapSel === evId) pop.setContent(body(addrCache[evId])); });
+        }
+      };
+      if (evId in posCache) go();
+      else {
+        mapNote('この警報の場所を調べています…');
+        multiCall(api, [posCall(e)]).then(function (r) { posCache[evId] = nearestPos(e, r[0]); refreshAddrCells(); if (mapSel === evId) { go(); } })
+          .catch(function () { mapNote('この警報の場所を調べられませんでした'); });
+      }
     }
     function bindListTools(rows) {
       var q = $('me-q');
@@ -460,22 +609,6 @@
       a.download = 'モービルアイ警報_' + ymd(r.from) + '_' + ymd(r.to) + '.csv';
       document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     }
-    // 警報の時刻の位置（前後30秒の位置記録）を調べて地図を開く
-    function openMap(evId, btn) {
-      var e = data.events.filter(function (x) { return x.id === evId; })[0]; if (!e) return;
-      var w = window.open('', '_blank');
-      btn.disabled = true; btn.textContent = '検索中…';
-      multiCall(api, [['Get', { typeName: 'LogRecord', search: { deviceSearch: { id: e.dev },
-        fromDate: new Date(e.t - 30000).toISOString(), toDate: new Date(e.t + 30000).toISOString() } }]]).then(function (r) {
-        var list = (r[0] || []).filter(function (p) { return p.latitude && p.longitude; });
-        btn.disabled = false; btn.textContent = '地図';
-        if (!list.length) { if (w) w.close(); alert('この警報の前後30秒の位置記録が見つかりませんでした。'); return; }
-        list.sort(function (a, b) { return Math.abs(new Date(a.dateTime) - e.t) - Math.abs(new Date(b.dateTime) - e.t); });
-        var p = list[0], url = 'https://www.google.com/maps?q=' + p.latitude + ',' + p.longitude;
-        if (w) w.location.href = url; else window.open(url, '_blank');
-      }).catch(function () { btn.disabled = false; btn.textContent = '地図'; if (w) w.close(); alert('位置を取得できませんでした。'); });
-    }
-
     // 集計の共通部品
     function countBy(list, fn) { var c = {}; list.forEach(function (e) { var k = fn(e); c[k] = (c[k] || 0) + 1; }); return c; }
     function dayLabels() {
@@ -707,7 +840,7 @@
         b.addEventListener('click', function () { view.tab = b.dataset.tab; store.set('tab', view.tab); render(); });
       });
       $('me-p-list').addEventListener('click', function (ev) {
-        var b = ev.target.closest('.me-maplink'); if (b) openMap(b.dataset.ev, b);
+        var tr = ev.target.closest('tr[data-ev]'); if (tr) selectEvent(tr.dataset.ev, true);
       });
     }
 
@@ -762,6 +895,7 @@
     }
     function get(p) {
       var s = p.search || {};
+      if (p.coordinates) return p.coordinates.map(function (c, i) { return { formattedAddress: '日本、〒980-00' + (10 + i % 80) + ' 宮城県仙台市青葉区 ' + (1 + i % 9) + '丁目' }; });
       if (p.typeName === 'Rule') return rules;
       // デモ：ミヤコーバス（下に「仙台営業所」）に宮城ナンバーの2台、ほかは別の会社
       if (p.typeName === 'Group') return [

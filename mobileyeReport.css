@@ -233,7 +233,7 @@ table.me-table { border-collapse: collapse; width: 100%; min-width: 720px; }
 .me-recent td { white-space: nowrap; }
 .me-recent .me-addrcell { white-space: normal; max-width: 420px; }
 @media (max-width: 800px) { .me-corr-body { grid-template-columns: 1fr; } }
-/* 教育レポート（A4 1枚） */
+/* 振り返り（A4 1枚） */
 .me-up { color: #c62828; } .me-down { color: #2e7d32; }
 .me-edu-page { background: #fff; max-width: 820px; margin: 0 auto 16px; padding: 26px 30px; box-shadow: 0 2px 10px rgba(16,24,40,.12); border-radius: 4px; color: #1f2937; font-size: 12.5px; }
 .me-edu-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 3px solid #25477b; padding-bottom: 10px; margin-bottom: 12px; }

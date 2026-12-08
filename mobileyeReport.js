@@ -67,7 +67,7 @@
     other:  'モービルアイの警報が多い：警報の内容を確認し、運転を振り返る'
   };
 
-  // 教育レポートの指導ポイント（what：警報の意味、points：確認すること）
+  // 振り返りの指導ポイント（what：警報の意味、points：確認すること）
   var EDU = {
     fcw:    { what: '前の車にこのままでは衝突するおそれがある時に鳴る警報です。', points: ['前の車との距離を十分にとる', '前の車のブレーキランプに早めに気づけるよう、先の交通まで見る', 'スマートフォン・機器の操作などのわき見をしない'] },
     ufcw:   { what: '渋滞や発進の時など、低い速度で前の車に近づきすぎた時に鳴る警報です。', points: ['発進の前に、前の車が動いたことを確かめる', '渋滞中も前の車との間をあける', '停車中のわき見・考えごとに注意する'] },
@@ -1117,12 +1117,12 @@
       fillAddrs(recent);
     }
 
-    // ----- 教育レポート（車両ごとに A4 1枚の振り返りシート） -----
+    // ----- 振り返り（車両ごとに A4 1枚の振り返りシート） -----
     function renderEdu(list) {
       var rows = entityRows('device', list).sort(function (a, b) { return a.name.localeCompare(b.name, 'ja'); });
       if (view.who && !rows.some(function (r) { return r.id === view.who; })) view.who = null;
       if (!view.who && rows.length) view.who = rows.slice().sort(function (a, b) { return b.n - a.n; })[0].id;
-      var html = '<div class="me-pick me-edu-tools"><h2>教育レポート</h2><span class="me-sub">車両ごとの安全運転 振り返りシート（A4 1枚）。印刷して乗務員への指導に使えます</span>' +
+      var html = '<div class="me-pick me-edu-tools"><h2>振り返り</h2><span class="me-sub">車両ごとの安全運転 振り返りシート（A4 1枚）。印刷して乗務員への指導に使えます</span>' +
         '<label>車両 <select id="me-edu-who">' + rows.map(function (r) {
           return '<option value="' + esc(r.id) + '"' + (r.id === view.who ? ' selected' : '') + '>' + esc(r.name) + '（' + r.n + '件）</option>';
         }).join('') + '</select></label>' +
@@ -1220,7 +1220,7 @@
       if (rate != null && fleetRate && km >= 50 && rate <= fleetRate * 0.7 && me.length) items.push('走行100kmあたりの警報は、全車両の平均より少なく良好です。この調子を続けましょう。');
       return items.length ? '<ul class="me-edu-extra">' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '';
     }
-    // 教育レポートの地図（警報の多い場所）
+    // 振り返りの地図（警報の多い場所）
     var eduObj = null, eduEl = null, eduLayer = null, eduGen = 0;
     function eduNote(t) { var n = $('me-edu-note'); if (n) { n.textContent = t || ''; n.hidden = !t; } }
     function attachEduMap(me) {

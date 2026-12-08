@@ -10,7 +10,16 @@
   window.geotab = window.geotab || {};
   geotab.addin = geotab.addin || {};
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
+
+  // ===== 対象の会社（グループ） ===============================================
+  // このページは、この名前の MyGeotab グループの車両だけを表示する（下のグループに入った車両も含む）。
+  // 車両が増えた時は、MyGeotab でその車両をこのグループに入れれば自動で表示される。
+  // URL に ?group=名前 を付けると別のグループにできる。空にすると MyGeotab 上部のグループの選択に従う。
+  var COMPANY_GROUP = (function () {
+    var m = /[?&]group=([^&]*)/.exec(location.search);
+    return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : 'ミヤコーバス';
+  })();
 
   // ===== 警報の種類 =========================================================
   // モービルアイのルール：名前が「ME」で始まる、Mobileye・モービルアイを含む、またはシールドプラスのルール
@@ -133,12 +142,39 @@
 
   // ===== データの読み込み ===================================================
   // 期間 [from, to+1日) と、同じ長さの前の期間の警報・走行を読み込む
+  // グループ名の比べ方：空白を除き、長音・ダッシュの違い（ー ― ‐ - －）を同じとみなす
+  function normName(s) { return String(s || '').replace(/[\s　]/g, '').replace(/[ー―‐\-－−–—]/g, 'ー').toLowerCase(); }
+
+  // 対象の会社のグループ（とその下のグループ）を探す。見つからなければ null
+  function findCompanyGroups(api) {
+    if (!COMPANY_GROUP) return Promise.resolve(null);
+    return multiCall(api, [['Get', { typeName: 'Group' }]]).then(function (r) {
+      var all = r[0] || [], want = normName(COMPANY_GROUP), byId = {};
+      all.forEach(function (g) { byId[g.id] = g; });
+      var hit = all.filter(function (g) { return normName(g.name) === want; });
+      if (!hit.length) hit = all.filter(function (g) { return g.name && normName(g.name).indexOf(want) >= 0; });
+      if (!hit.length) return [];
+      var ids = {}, stack = hit.map(function (g) { return g.id; });
+      while (stack.length) {
+        var id = stack.pop(); if (ids[id]) continue; ids[id] = 1;
+        ((byId[id] && byId[id].children) || []).forEach(function (c) { stack.push(idOf(c)); });
+      }
+      return Object.keys(ids).map(function (id) { return { id: id }; });
+    });
+  }
+
   function loadData(api, state, from, to) {
     var end = addDays(to, 1);
     var days = Math.round((end - from) / 86400000);
     var prevFrom = addDays(from, -days);
-    var groups = state && typeof state.getGroupFilter === 'function' ? state.getGroupFilter() : null;
-    var devSearch = groups && groups.length ? { groups: groups } : {};
+    return findCompanyGroups(api).then(function (company) {
+      if (company && !company.length) throw new Error('グループ「' + COMPANY_GROUP + '」が MyGeotab に見つかりません。グループの名前を確認してください。');
+      var groups = company || (state && typeof state.getGroupFilter === 'function' ? state.getGroupFilter() : null);
+      var devSearch = groups && groups.length ? { groups: groups } : {};
+      return loadWith(devSearch);
+    });
+
+    function loadWith(devSearch) {
     return multiCall(api, [
       ['Get', { typeName: 'Rule' }],
       ['Get', { typeName: 'Device', search: devSearch }],
@@ -154,6 +190,7 @@
           from: from, end: end, prevFrom: prevFrom, days: days };
       });
     });
+    }
   }
 
   // 読み込んだデータを、車両・ドライバー・種類ごとに使える形にする
@@ -283,20 +320,22 @@
     };
 
     function msg(text, err) { var m = $('me-msg'); m.hidden = !text; m.textContent = text || ''; m.className = 'me-msg' + (err ? ' err' : ''); }
+    // 「7日」＝今日を含めてちょうど7日間（6日前〜今日）。「今日」＝1日
+    function presetFrom(days) { return addDays(today(), -(Math.max(1, days) - 1)); }
     function range() {
-      var from = $('me-from').value ? parseYmd($('me-from').value) : addDays(today(), -7);
+      var from = $('me-from').value ? parseYmd($('me-from').value) : presetFrom(7);
       var to = $('me-to').value ? parseYmd($('me-to').value) : today();
       if (to < from) { var x = from; from = to; to = x; }
       return { from: from, to: to };
     }
     function setPreset(days) {
       $('me-to').value = ymd(today());
-      $('me-from').value = ymd(addDays(today(), -days));
+      $('me-from').value = ymd(presetFrom(days));
       store.set('days', days);
       markPresets(); load();
     }
     function markPresets() {
-      var r = range(), isToday = ymd(r.to) === ymd(today()), days = Math.round((r.to - r.from) / 86400000);
+      var r = range(), isToday = ymd(r.to) === ymd(today()), days = Math.round((r.to - r.from) / 86400000) + 1;
       Array.prototype.forEach.call(document.querySelectorAll('.me-chip[data-days]'), function (b) {
         b.classList.toggle('on', isToday && +b.dataset.days === days);
       });
@@ -645,8 +684,9 @@
     var bound = false;
     function bindUi() {
       if (bound) return; bound = true;
-      var days = store.get('days'); if (days == null) days = 7;
-      $('me-to').value = ymd(today()); $('me-from').value = ymd(addDays(today(), -days));
+      var days = store.get('days'); if (!days) days = days === 0 ? 1 : 7;   // 以前の「今日」は 0 で保存していた
+      $('me-to').value = ymd(today()); $('me-from').value = ymd(presetFrom(days));
+      if (COMPANY_GROUP) { $('me-company').textContent = COMPANY_GROUP; $('me-company').hidden = false; }
       markPresets();
       Array.prototype.forEach.call(document.querySelectorAll('.me-chip[data-days]'), function (b) {
         b.addEventListener('click', function () { setPreset(+b.dataset.days); });
@@ -691,7 +731,7 @@
     ];
     var rate = { 'r-fcw': 0.8, 'r-ufcw': 0.4, 'r-hmw': 2.5, 'r-ldwl': 1.2, 'r-ldwr': 3.0, 'r-pcw': 0.3, 'r-spl': 1.0, 'r-spr': 0.3, 'r-sdl': 1.5, 'r-sdr': 0.5 };
     var people = [['古田', '和宏'], ['中村', '孝志'], ['谷', '良秀'], ['幅下', '好政'], ['佐藤', '誠'], ['鈴木', '健'], ['高橋', '翔'], ['伊藤', '大輔']];
-    var devs = ['名古屋101い8840', '名古屋102あ1161', '名古屋102あ1210', '名古屋102あ1302', '宮城200か3315', '名古屋100あ2001', '名古屋100あ2002', '名古屋100あ2003'];
+    var devs = ['名古屋101い8840', '名古屋102あ1161', '名古屋102あ1210', '名古屋102あ1302', '宮城200か3315', '宮城200か3401', '名古屋100あ2002', '名古屋100あ2003'];
     var trips = [], ex = {}, t0 = addDays(today(), -200);
     for (var d = 0; d <= 200; d++) {
       var day = addDays(t0, d); if (day.getDay() === 0) continue;
@@ -721,7 +761,17 @@
     function get(p) {
       var s = p.search || {};
       if (p.typeName === 'Rule') return rules;
-      if (p.typeName === 'Device') return devs.map(function (n, i) { return { id: 'd' + i, name: n }; });
+      // デモ：ミヤコーバス（下に「仙台営業所」）に宮城ナンバーの2台、ほかは別の会社
+      if (p.typeName === 'Group') return [
+        { id: 'GroupCompanyId', name: '', children: [{ id: 'g-miyako' }, { id: 'g-other' }] },
+        { id: 'g-miyako', name: 'ミヤコーバス', children: [{ id: 'g-sendai' }] },
+        { id: 'g-sendai', name: '仙台営業所', children: [] },
+        { id: 'g-other', name: '名古屋観光', children: [] }];
+      if (p.typeName === 'Device') {
+        var gs = ((s.groups || []).map(function (g) { return g.id; }));
+        return devs.map(function (n, i) { return { id: 'd' + i, name: n, groups: [{ id: i === 4 ? 'g-miyako' : i === 5 ? 'g-sendai' : 'g-other' }] }; })
+          .filter(function (d) { return !gs.length || gs.indexOf(d.groups[0].id) >= 0; });
+      }
       if (p.typeName === 'User') return people.map(function (x, i) { return { id: 'u' + i, firstName: x[0], lastName: x[1], name: 'demo' + i }; });
       if (p.typeName === 'Trip') return inRange(trips, s, 'start');
       if (p.typeName === 'ExceptionEvent') return inRange(ex[s.ruleSearch.id] || [], s, 'activeFrom');

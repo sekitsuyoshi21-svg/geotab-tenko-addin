@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>モービルアイ警報レポート</title>
-  <link rel="stylesheet" href="mobileyeReport.css?v=20261207c">
+  <link rel="stylesheet" href="mobileyeReport.css?v=20261208a">
 </head>
 <body>
 <div id="me">
   <header class="me-head">
     <h1><span id="me-live-dot" class="me-dot"></span>モービルアイ警報レポート</h1>
+    <span id="me-company" class="me-company" title="このグループの車両だけを表示しています" hidden></span>
     <span id="me-demo" class="me-demo" hidden>デモデータ</span>
     <span class="me-spacer"></span>
     <span id="me-live" class="me-live">Live</span>
@@ -23,7 +24,7 @@
     <span class="me-dash">—</span>
     <label class="me-date">To<input type="date" id="me-to"></label>
     <span class="me-presets">
-      <button type="button" class="me-chip" data-days="0">今日</button>
+      <button type="button" class="me-chip" data-days="1">今日</button>
       <button type="button" class="me-chip" data-days="7">7日</button>
       <button type="button" class="me-chip" data-days="30">30日</button>
       <button type="button" class="me-chip" data-days="90">90日</button>
@@ -61,9 +62,9 @@
 
   <footer class="me-foot">
     <p>※MyGeotab のルール（例外イベント）から集計しています。名前が「ME」で始まるルール・Mobileye を含むルール・シールドプラスのルール（PCW / PDZ の L_REAR・R_REAR など）を、名前から警報の種類に分けています。</p>
-    <p>※MEタンパーアラートなど、機器の状態を表すルールは集計しません。MyGeotab 上部のグループの選択に合わせて、対象の車両を絞り込みます。</p>
+    <p>※MEタンパーアラートなど、機器の状態を表すルールは集計しません。対象は、上に表示しているグループ（会社）の車両だけです。車両を追加する時は、MyGeotab でその車両をこのグループに入れてください。</p>
   </footer>
 </div>
-<script src="mobileyeReport.js?v=20261207c"></script>
+<script src="mobileyeReport.js?v=20261208a"></script>
 </body>
 </html>

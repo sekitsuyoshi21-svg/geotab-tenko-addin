@@ -143,3 +143,6 @@ table.me-table { border-collapse: collapse; width: 100%; min-width: 720px; }
   .me-head button, .me-bar, .me-tabs, .me-tools, .me-rules { display: none !important; }
   body { background: #fff; }
 }
+
+/* 対象の会社（グループ） */
+.me-company { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.45); color: #fff; border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 700; margin-left: 10px; white-space: nowrap; }

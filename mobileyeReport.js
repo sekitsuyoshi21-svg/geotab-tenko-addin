@@ -67,7 +67,7 @@
     other:  'モービルアイの警報が多い：警報の内容を確認し、運転を振り返る'
   };
 
-  // 振り返りの指導ポイント（what：警報の意味、points：確認すること）
+  // 振り返りのアドバイスポイント（what：警報の意味、points：確認すること）
   var EDU = {
     fcw:    { what: '前の車にこのままでは衝突するおそれがある時に鳴る警報です。', points: ['前の車との距離を十分にとる', '前の車のブレーキランプに早めに気づけるよう、先の交通まで見る', 'スマートフォン・機器の操作などのわき見をしない'] },
     ufcw:   { what: '渋滞や発進の時など、低い速度で前の車に近づきすぎた時に鳴る警報です。', points: ['発進の前に、前の車が動いたことを確かめる', '渋滞中も前の車との間をあける', '停車中のわき見・考えごとに注意する'] },
@@ -1122,7 +1122,7 @@
       var rows = entityRows('device', list).sort(function (a, b) { return a.name.localeCompare(b.name, 'ja'); });
       if (view.who && !rows.some(function (r) { return r.id === view.who; })) view.who = null;
       if (!view.who && rows.length) view.who = rows.slice().sort(function (a, b) { return b.n - a.n; })[0].id;
-      var html = '<div class="me-pick me-edu-tools"><h2>振り返り</h2><span class="me-sub">車両ごとの安全運転 振り返りシート（A4 1枚）。印刷して乗務員への指導に使えます</span>' +
+      var html = '<div class="me-pick me-edu-tools"><h2>振り返り</h2><span class="me-sub">車両ごとの安全運転 振り返りシート（A4 1枚）。印刷して乗務員へのアドバイスに使えます</span>' +
         '<label>車両 <select id="me-edu-who">' + rows.map(function (r) {
           return '<option value="' + esc(r.id) + '"' + (r.id === view.who ? ' selected' : '') + '>' + esc(r.name) + '（' + r.n + '件）</option>';
         }).join('') + '</select></label>' +
@@ -1181,9 +1181,9 @@
       p += '<div class="me-edu-sec"><h2>警報の多い場所</h2><div class="me-edu-two me-edu-mapwrap">' +
         '<div class="me-edu-mapslot" id="me-edu-mapslot"><div id="me-edu-note" class="me-mapnote" hidden></div></div>' +
         '<div id="me-edu-spots" class="me-edu-spots"><p class="me-sub">場所を調べています…</p></div></div></div>';
-      // 指導ポイント
+      // アドバイスポイント
       var focus = keys.filter(function (k) { return cc[k]; }).slice(0, 3);
-      p += '<div class="me-edu-sec"><h2>指導ポイント</h2>' + (focus.length ? '<div class="me-edu-points">' + focus.map(function (k) {
+      p += '<div class="me-edu-sec"><h2>アドバイスポイント</h2>' + (focus.length ? '<div class="me-edu-points">' + focus.map(function (k) {
         var g = EDU[k] || EDU.other, c = cc[k], pv = pc[k] || 0;
         return '<div class="me-edu-point" style="border-color:' + TYPE[k].color + '"><div class="me-edu-ph"><span class="me-tag" style="background:' + TYPE[k].color + '">' + esc(TYPE[k].label) + '</span>' +
           '<b>' + c + '件</b><span class="me-sub">（前回 ' + pv + '件）</span></div><p>' + esc(g.what) + '</p><ul>' +
@@ -1191,7 +1191,7 @@
       }).join('') + '</div>' : '<p>この期間の警報はありません。この調子で安全運転を続けましょう。</p>') +
         eduExtra(me, hc, rate, fleetRate, km) + '</div>';
       // 確認欄（手書き）
-      p += '<div class="me-edu-sign"><div><span>指導日</span><i></i></div><div><span>指導者</span><i></i></div><div><span>乗務員</span><i></i></div></div>' +
+      p += '<div class="me-edu-sign"><div><span>アドバイス日</span><i></i></div><div><span>アドバイザー</span><i></i></div><div><span>乗務員</span><i></i></div></div>' +
         '<div class="me-edu-memo"><span>振り返りメモ（乗務員の気づき・次の目標）</span><i></i></div>';
       p += '</div>';
       $('me-p-edu').innerHTML = html + p;

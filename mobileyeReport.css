@@ -218,7 +218,23 @@ table.me-table { border-collapse: collapse; width: 100%; min-width: 720px; }
 .me-month input { border: 0; font: inherit; color: inherit; background: transparent; }
 .me-rank-box .me-legend { margin: 2px 0 10px; }
 .me-rank-note { margin: 10px 0 0; }
+/* 車両分析 */
+.me-donutwrap { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.me-donut { width: 180px; height: 180px; flex: none; }
+.me-donutlegend { border-collapse: collapse; font-size: 13px; flex: 1; min-width: 200px; }
+.me-donutlegend td { padding: 4px 6px; border-bottom: 1px solid #f0f2f5; }
+.me-donutlegend td.r { text-align: right; white-space: nowrap; }
+.me-donutlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.me-corr-axes { display: flex; gap: 16px; flex-wrap: wrap; margin: 6px 0 10px; font-size: 13px; color: #555; }
+.me-corr-axes select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; margin-left: 4px; }
+.me-corr-body { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(200px, 1fr); gap: 18px; align-items: center; }
+.me-corr-r b { font-size: 18px; color: #25477b; }
+.me-corr-r p { margin: 8px 0 0; font-size: 13px; }
+.me-recent td { white-space: nowrap; }
+.me-recent .me-addrcell { white-space: normal; max-width: 420px; }
+@media (max-width: 800px) { .me-corr-body { grid-template-columns: 1fr; } }
 @media print {
+  body.me-printing .me-pick .me-sub, body.me-printing .me-corr-axes select { border: 0; }
   body.me-printing .me-head, body.me-printing .me-bar, body.me-printing .me-tabs, body.me-printing .me-msg,
   body.me-printing .me-rules, body.me-printing .me-foot, body.me-printing .me-seg, body.me-printing .me-btn,
   body.me-printing #me-sum-all, body.me-printing .me-rank-tools, body.me-printing .me-rank-note,

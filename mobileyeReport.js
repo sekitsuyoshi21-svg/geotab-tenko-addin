@@ -10,7 +10,7 @@
   window.geotab = window.geotab || {};
   geotab.addin = geotab.addin || {};
 
-  var VERSION = '1.3.0';
+  var VERSION = '1.4.0';
 
   // ドライバーを表示するか（運転手を MyGeotab で確定しない運用のため、表示しない＝車両だけで見る）
   var USE_DRIVER = false;
@@ -87,6 +87,18 @@
     if (/車線|lane|ldw/i.test(n)) return /左|left/i.test(n) ? 'ldwL' : /右|right/i.test(n) ? 'ldwR' : 'ldw';
     if (/歩行者|pedestrian|pcw/i.test(n)) return 'pcw';
     return 'other';
+  }
+
+  // Geotab の急加速・急減速のルール（相関分析で使う）。accel：急加速、brake：急減速
+  var HARSH_LABEL = { accel: '急加速', brake: '急減速' };
+  function harshKind(rule) {
+    var id = rule && rule.id, n = (rule && rule.name) || '';
+    if (id === 'RuleJackrabbitStartsId') return 'accel';
+    if (id === 'RuleHarshBrakingId') return 'brake';
+    if (typeOfRule(rule)) return null;   // モービルアイのルールは除く
+    if (/急加速|急発進|harsh\s*accel|hard\s*accel|jackrabbit/i.test(n)) return 'accel';
+    if (/急減速|急ブレーキ|急制動|harsh\s*brak|hard\s*brak/i.test(n)) return 'brake';
+    return null;
   }
 
   var UNKNOWN_DRIVER = { UnknownDriverId: 1, NoDriverId: 1 };
@@ -185,11 +197,14 @@
       ['Get', { typeName: 'Trip', search: { fromDate: prevFrom.toISOString(), toDate: end.toISOString() } }]
     ]).then(function (r) {
       var rules = (r[0] || []).map(function (x) { return { id: x.id, name: x.name, type: typeOfRule(x) }; }).filter(function (x) { return x.type; });
-      var calls = rules.map(function (x) {
+      // 相関分析用：Geotab の急加速・急減速のルール
+      var harshRules = (r[0] || []).map(function (x) { return { id: x.id, name: x.name, kind: harshKind(x) }; }).filter(function (x) { return x.kind; });
+      var calls = rules.concat(harshRules).map(function (x) {
         return ['Get', { typeName: 'ExceptionEvent', search: { fromDate: prevFrom.toISOString(), toDate: end.toISOString(), ruleSearch: { id: x.id } } }];
       });
       return multiChunk(api, calls).then(function (evs) {
-        return { rules: rules, allRules: r[0] || [], devices: r[1] || [], users: r[2] || [], trips: r[3] || [], evByRule: evs,
+        return { rules: rules, allRules: r[0] || [], devices: r[1] || [], users: r[2] || [], trips: r[3] || [], evByRule: evs.slice(0, rules.length),
+          harshRules: harshRules, harshByRule: evs.slice(rules.length),
           from: from, end: end, prevFrom: prevFrom, days: days };
       });
     });
@@ -233,7 +248,15 @@
       });
     });
     events.sort(function (a, b) { return b.t - a.t; });
-    return { events: events, prevEvents: prevEvents, km: km, devName: devName, drvName: drvName, rules: raw.rules, allRules: raw.allRules,
+    var harsh = [];
+    (raw.harshRules || []).forEach(function (rule, i) {
+      (raw.harshByRule[i] || []).forEach(function (x) {
+        var dev = idOf(x.device); if (!allowed[dev]) return;
+        var t = new Date(x.activeFrom).getTime(); if (t < tFrom || t >= tEnd) return;
+        harsh.push({ t: t, dev: dev, kind: rule.kind });
+      });
+    });
+    return { events: events, prevEvents: prevEvents, km: km, harsh: harsh, harshRules: raw.harshRules || [], devName: devName, drvName: drvName, rules: raw.rules, allRules: raw.allRules,
       from: raw.from, end: raw.end, days: raw.days, deviceCount: raw.devices.length };
   }
 
@@ -518,7 +541,7 @@
       return '<span class="me-sub">取得中…</span>';
     }
     function refreshAddrCells() {
-      Array.prototype.forEach.call(document.querySelectorAll('#me-p-list td[data-addr]'), function (td) {
+      Array.prototype.forEach.call(document.querySelectorAll('td[data-addr]'), function (td) {
         var e = evById[td.dataset.addr]; if (e) td.innerHTML = addrHtml(e);
       });
       var g = $('me-gps'); if (g) g.textContent = num(gpsCount(listRows));
@@ -1002,7 +1025,7 @@
         '<button type="button" data-by="device" class="' + (view.by === 'device' ? 'on' : '') + '">車両</button></span>';
     }
     function bindSeg() {
-      Array.prototype.forEach.call(document.querySelectorAll('.me-seg button'), function (b) {
+      Array.prototype.forEach.call(document.querySelectorAll('.me-seg button[data-by]'), function (b) {
         b.addEventListener('click', function () { if (view.by === b.dataset.by) return; view.by = b.dataset.by; view.who = null; store.set('by', view.by); render(); });
       });
     }
@@ -1016,7 +1039,7 @@
         '<span class="me-sub">モービルアイの警報と走行距離から分析</span>' + seg() +
         '<label>' + (by === 'device' ? '車両' : 'ドライバー') + ' <select id="me-who">' +
         rows.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === view.who ? ' selected' : '') + '>' + esc(r.name) + '（' + r.n + '件）</option>'; }).join('') +
-        '</select></label></div>';
+        '</select></label>' + (rows.length ? '<button type="button" class="me-btn me-btn-strong" id="me-ana-pdf">PDF出力</button>' : '') + '</div>';
       if (!view.who) { $('me-p-driver').innerHTML = html + '<div class="me-box me-empty">データがありません</div>'; bindSeg(); return; }
       var me = list.filter(function (e) { return keyOfEv(by, e) === view.who; });
       var prev = evs(data.prevEvents).filter(function (e) { return keyOfEv(by, e) === view.who; });
@@ -1033,20 +1056,173 @@
       html += '<div class="me-box me-advice"><h2>分析サマリー / 改善事項</h2><div class="me-grid2">' +
         '<div><h3>傾向</h3>' + trendHtml(me, prev, row, fleetRate, tr, pk) + '</div>' +
         '<div><h3>改善事項</h3>' + adviceHtml(me, row, fleetRate, tr) + '</div></div></div>';
+      var recent = me.slice(0, 10);
       if (me.length) {
-        var keys = presentKeys(me);
+        var keys = presentKeys(me), tb = trendBuckets(anaView.trend);
+        html += '<div class="me-box"><div class="me-boxhead"><h2>警報の推移</h2>' +
+          '<span class="me-seg" id="me-ana-trend">' + [['day', '日次'], ['week', '週次'], ['month', '月次']].map(function (p) {
+            return '<button type="button" data-trend="' + p[0] + '" class="' + (anaView.trend === p[0] ? 'on' : '') + '">' + p[1] + '</button>';
+          }).join('') + '</span></div>' +
+          vbars(tb.labels, keys.map(function (k) {
+            var v = tb.labels.map(function () { return 0; });
+            me.forEach(function (e) { if (e.type === k) { var i = tb.index(e.t); if (i >= 0) v[i]++; } });
+            return { color: TYPE[k].color, name: TYPE[k].label, values: v };
+          }), { maxLabels: 16, fmt: tb.fmt }) + legend(keys) + '</div>';
         html += '<div class="me-grid2">' +
-          '<div class="me-box"><h2>警報の種類別</h2>' + hbars(tr, '件') + '</div>' +
-          '<div class="me-box"><h2>日別の推移</h2>' + vbars(dayLabels().map(md), dailySeries(me, keys), { maxLabels: 16, fmt: dayFmt }) + legend(keys) + '</div>' +
+          '<div class="me-box"><h2>警報内訳</h2>' + donut(tr, me.length) + '</div>' +
           '<div class="me-box"><h2>時間帯別</h2>' + vbars(hourLabels(), hourSeries(me, keys), { fmt: hourFmt }) + legend(keys) + '</div>' +
-          (USE_DRIVER
-            ? '<div class="me-box"><h2>' + (by === 'device' ? 'この車両を運転したドライバー' : 'このドライバーが運転した車両') + '</h2>' + hbars(whoRows(me, by), '件') + '</div>'
-            : '<div class="me-box"><h2>曜日別</h2>' + vbars(['月', '火', '水', '木', '金', '土', '日'], wdSeries(me, keys), { fmt: function (lb) { return lb + '曜日'; } }) + legend(keys) + '</div>') +
           '</div>';
       }
+      html += corrHtml(list);
+      html += '<div class="me-box"><h2>直近の警報<small>新しい順に' + recent.length + '件</small></h2>' +
+        (recent.length ? '<div class="me-tablewrap"><table class="me-table me-recent"><thead><tr><th>日時</th><th>警報種別</th><th class="r">継続時間</th><th>位置情報</th></tr></thead><tbody>' +
+          recent.map(function (e) {
+            var t = TYPE[e.type];
+            return '<tr><td>' + dtShort(e.t) + '</td><td><span class="me-tag" style="background:' + t.color + '">' + esc(t.label) + '</span></td>' +
+              '<td class="r">' + (e.sec != null ? f1(e.sec) + '秒' : '<span class="me-sub">–</span>') + '</td>' +
+              '<td class="me-addrcell" data-addr="' + esc(e.id) + '">' + addrHtml(e) + '</td></tr>';
+          }).join('') + '</tbody></table></div>' : '<div class="me-empty">この期間の警報はありません</div>') + '</div>';
       $('me-p-driver').innerHTML = html;
       bindSeg();
       $('me-who').addEventListener('change', function () { view.who = this.value; render(); });
+      $('me-ana-pdf').addEventListener('click', function () { printPanel('driver'); });
+      Array.prototype.forEach.call(document.querySelectorAll('#me-ana-trend button'), function (b) {
+        b.addEventListener('click', function () { anaView.trend = b.dataset.trend; store.set('anaTrend', anaView.trend); render(); });
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('#me-corr-mode button'), function (b) {
+        b.addEventListener('click', function () { anaView.corrMode = b.dataset.mode; store.set('corrMode', anaView.corrMode); render(); });
+      });
+      ['x', 'y'].forEach(function (ax) {
+        var s = $('me-corr-' + ax); if (s) s.addEventListener('change', function () { anaView[ax] = this.value; store.set('corr' + ax.toUpperCase(), this.value); render(); });
+      });
+      fillAddrs(recent);
+    }
+
+    // ----- 車両分析の部品 -----
+    var anaView = { trend: store.get('anaTrend') || 'day', corrMode: store.get('corrMode') || 'count', x: store.get('corrX') || 'brake', y: store.get('corrY') || 'me' };
+    // 直近の警報の住所：位置 → 住所の順に調べる（地図は動かさない）
+    function fillAddrs(rows) {
+      rows.forEach(function (e) { evById[e.id] = e; });
+      var need = rows.filter(function (e) { return !(e.id in posCache); });
+      var p = need.length ? multiChunk(api, need.map(posCall), 50).then(function (res) { need.forEach(function (e, i) { posCache[e.id] = nearestPos(e, res[i]); }); }) : Promise.resolve();
+      p.then(function () { refreshAddrCells(); loadAddresses(rows, mapGen); }).catch(function () { /* 住所なしでも表示は続ける */ });
+    }
+    // 推移のまとめ方：日次・週次（月曜始まり）・月次
+    function trendBuckets(mode) {
+      var from = data.from, last = addDays(data.end, -1), labels = [], starts = [];
+      if (mode === 'week') {
+        var w = addDays(from, -((from.getDay() + 6) % 7));
+        for (; w <= last; w = addDays(w, 7)) { starts.push(w); labels.push(md(w) + '〜'); }
+        return { labels: labels, index: function (t) { var d = new Date(t); return Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - starts[0]) / (7 * 86400000)); },
+          fmt: function (lb, i) { return md(starts[i]) + '〜' + md(addDays(starts[i], 6)) + 'の週'; } };
+      }
+      if (mode === 'month') {
+        for (var m = new Date(from.getFullYear(), from.getMonth(), 1); m <= last; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) { starts.push(m); labels.push(m.getFullYear() + '/' + (m.getMonth() + 1)); }
+        return { labels: labels, index: function (t) { var d = new Date(t); return (d.getFullYear() - starts[0].getFullYear()) * 12 + d.getMonth() - starts[0].getMonth(); },
+          fmt: function (lb) { return lb.replace('/', '年') + '月'; } };
+      }
+      return { labels: dayLabels().map(md), index: function (t) { var d = new Date(t); return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - from) / 86400000); }, fmt: dayFmt };
+    }
+    // 警報内訳のドーナツ（右に件数と割合）
+    function donut(rows, total) {
+      var R = 70, r = 44, cx = 90, cy = 90, a0 = -Math.PI / 2, s = '<svg class="me-donut" viewBox="0 0 180 180" role="img">';
+      rows.forEach(function (x) {
+        var a1 = a0 + 2 * Math.PI * x.v / total;
+        if (x.v === total) s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + ((R + r) / 2) + '" fill="none" stroke="' + x.color + '" stroke-width="' + (R - r) + '"><title>' + esc(x.label) + '：' + x.v + '件</title></circle>';
+        else {
+          var big = a1 - a0 > Math.PI ? 1 : 0, p = function (rad, a) { return (cx + rad * Math.cos(a)).toFixed(2) + ' ' + (cy + rad * Math.sin(a)).toFixed(2); };
+          s += '<path d="M' + p(R, a0) + ' A' + R + ' ' + R + ' 0 ' + big + ' 1 ' + p(R, a1) + ' L' + p(r, a1) + ' A' + r + ' ' + r + ' 0 ' + big + ' 0 ' + p(r, a0) + 'Z" fill="' + x.color + '" stroke="#fff" stroke-width="1.5"><title>' + esc(x.label) + '：' + x.v + '件</title></path>';
+        }
+        a0 = a1;
+      });
+      s += '<text x="90" y="88" text-anchor="middle" font-size="22" font-weight="700" fill="#25477b">' + num(total) + '</text><text x="90" y="106" text-anchor="middle" font-size="11" fill="#667085">件</text></svg>';
+      return '<div class="me-donutwrap">' + s + '<table class="me-donutlegend">' + rows.map(function (x) {
+        return '<tr><td><i style="background:' + x.color + '"></i>' + esc(x.label) + '</td><td class="r">' + num(x.v) + '件</td><td class="r me-sub">' + Math.round(x.v / total * 100) + '%</td></tr>';
+      }).join('') + '</table></div>';
+    }
+    // 相関分析：車両ごとに、X軸とY軸の値を点で表す（例：急減速が多い車両ほどモービルアイの警報も多いか）
+    function corrOptions(list) {
+      return [['me', 'モービルアイ警報（合計）']].concat(presentKeys(list).map(function (k) { return [k, TYPE[k].label]; }),
+        [['accel', '急加速（Geotab）'], ['brake', '急減速（Geotab）']]);
+    }
+    function corrHtml(list) {
+      var opts = corrOptions(list), ok = {}; opts.forEach(function (o) { ok[o[0]] = o[1]; });
+      if (!ok[anaView.x]) anaView.x = 'brake';
+      if (!ok[anaView.y]) anaView.y = 'me';
+      var per = anaView.corrMode === 'per100';
+      var hc = {}; data.harsh.forEach(function (h) { var c = hc[h.dev] || (hc[h.dev] = { accel: 0, brake: 0 }); c[h.kind]++; });
+      function val(row, m) { var v = m === 'me' ? row.n : m === 'accel' || m === 'brake' ? ((hc[row.id] || {})[m] || 0) : (row.c[m] || 0); return per ? v / row.km * 100 : v; }
+      var rows = entityRows('device', list).filter(function (x) { return !per || x.km > 0; });
+      var pts = rows.map(function (x) { return { id: x.id, name: x.name, x: val(x, anaView.x), y: val(x, anaView.y) }; });
+      var sel = function (ax) {
+        return '<select id="me-corr-' + ax + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (anaView[ax] === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+      };
+      var html = '<div class="me-box me-corr"><div class="me-boxhead"><h2>相関分析<small>車両ごとに比べて、2つの値に関係があるかを見ます</small></h2>' +
+        '<span class="me-seg" id="me-corr-mode"><button type="button" data-mode="count" class="' + (per ? '' : 'on') + '">実数</button><button type="button" data-mode="per100" class="' + (per ? 'on' : '') + '">100km平均</button></span></div>' +
+        '<div class="me-corr-axes"><label>X軸（横） ' + sel('x') + '</label><label>Y軸（縦） ' + sel('y') + '</label></div>';
+      if (!data.harshRules.length && (anaView.x === 'accel' || anaView.x === 'brake' || anaView.y === 'accel' || anaView.y === 'brake'))
+        html += '<p class="me-sub">MyGeotab に急加速・急減速のルールが見つからないため、0件として表示しています。</p>';
+      var r = pearson(pts);
+      html += '<div class="me-corr-body">' + scatter(pts, ok[anaView.x] + (per ? '（100kmあたり）' : '（件）'), ok[anaView.y] + (per ? '（100kmあたり）' : '（件）'), per) +
+        '<div class="me-corr-r">' + (r == null
+          ? '<b>相関係数 –</b><p class="me-sub">比べるには、値に差がある車両が3台以上必要です（今は' + pts.length + '台）。</p>'
+          : '<b>相関係数 r = ' + r.toFixed(2) + '</b><p>' + esc(corrWord(r)) + '</p><p class="me-sub">対象 ' + pts.length + '台。r は −1〜1 の値で、1 に近いほど「X が多い車両ほど Y も多い」、−1 に近いほど「X が多い車両ほど Y は少ない」関係です。</p>') +
+        '</div></div></div>';
+      return html;
+    }
+    function pearson(pts) {
+      var n = pts.length; if (n < 3) return null;
+      var mx = 0, my = 0; pts.forEach(function (p) { mx += p.x; my += p.y; }); mx /= n; my /= n;
+      var sxy = 0, sxx = 0, syy = 0; pts.forEach(function (p) { sxy += (p.x - mx) * (p.y - my); sxx += (p.x - mx) * (p.x - mx); syy += (p.y - my) * (p.y - my); });
+      return sxx && syy ? sxy / Math.sqrt(sxx * syy) : null;
+    }
+    function corrWord(r) {
+      var a = Math.abs(r), w = a >= 0.7 ? '強い' : a >= 0.4 ? '中程度の' : a >= 0.2 ? '弱い' : '';
+      if (!w) return 'ほとんど相関はありません。';
+      return w + (r > 0 ? '正の相関があります（X が多い車両ほど Y も多い傾向）。' : '負の相関があります（X が多い車両ほど Y は少ない傾向）。');
+    }
+    function scatter(pts, xl, yl, per) {
+      var W = 560, H = 320, ml = 48, mr = 16, mt = 12, mb = 42;
+      // 目盛り：4区切りで、きりのよい数（1・2・5 の倍数）にする
+      function axis(m) {
+        if (m <= 0) return { top: per ? 1 : 4, step: per ? 0.25 : 1 };
+        var raw = m / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+        var step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+        if (!per && step < 1) step = 1;
+        return { top: Math.ceil(m / step) * step, step: step };
+      }
+      var ax = axis(Math.max.apply(null, pts.map(function (p) { return p.x; }).concat([0]))), ay = axis(Math.max.apply(null, pts.map(function (p) { return p.y; }).concat([0])));
+      var xm = ax.top, ym = ay.top;
+      var X = function (v) { return ml + (W - ml - mr) * v / xm; }, Y = function (v) { return H - mb - (H - mt - mb) * v / ym; };
+      var fmt = function (v) { return per ? (Math.round(v * 100) / 100).toString() : num(v); };
+      var s = '<svg class="me-svg me-scatter" viewBox="0 0 ' + W + ' ' + H + '" role="img">';
+      for (var gy = 0; gy <= ym + 1e-9; gy += ay.step) {
+        s += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + Y(gy) + '" y2="' + Y(gy) + '" stroke="#e5e7eb"/><text x="' + (ml - 6) + '" y="' + (Y(gy) + 4) + '" font-size="11" text-anchor="end" fill="#6b7280">' + fmt(gy) + '</text>';
+      }
+      for (var gx = 0; gx <= xm + 1e-9; gx += ax.step) {
+        s += '<line x1="' + X(gx) + '" x2="' + X(gx) + '" y1="' + mt + '" y2="' + (H - mb) + '" stroke="#f0f2f5"/><text x="' + X(gx) + '" y="' + (H - mb + 15) + '" font-size="11" text-anchor="middle" fill="#6b7280">' + fmt(gx) + '</text>';
+      }
+      s += '<text x="' + ((ml + W - mr) / 2) + '" y="' + (H - 6) + '" font-size="12" text-anchor="middle" fill="#344054">' + esc(xl) + '</text>' +
+        '<text transform="translate(13 ' + ((mt + H - mb) / 2) + ') rotate(-90)" font-size="12" text-anchor="middle" fill="#344054">' + esc(yl) + '</text>';
+      // 回帰直線（3台以上の時）
+      if (pts.length >= 3) {
+        var n = pts.length, mx = 0, my = 0; pts.forEach(function (p) { mx += p.x; my += p.y; }); mx /= n; my /= n;
+        var sxy = 0, sxx = 0; pts.forEach(function (p) { sxy += (p.x - mx) * (p.y - my); sxx += (p.x - mx) * (p.x - mx); });
+        if (sxx) {
+          var b = sxy / sxx, a = my - b * mx, x1 = 0, x2 = xm, y1 = a, y2 = a + b * xm;
+          // グラフの枠に収める
+          if (y1 < 0) { x1 = -a / b; y1 = 0; } if (y1 > ym) { x1 = (ym - a) / b; y1 = ym; }
+          if (y2 < 0) { x2 = -a / b; y2 = 0; } if (y2 > ym) { x2 = (ym - a) / b; y2 = ym; }
+          s += '<line x1="' + X(x1) + '" y1="' + Y(y1) + '" x2="' + X(x2) + '" y2="' + Y(y2) + '" stroke="#98a2b3" stroke-width="1.5" stroke-dasharray="5 4"/>';
+        }
+      }
+      pts.slice().sort(function (p) { return p.id === view.who ? 1 : -1; }).forEach(function (p) {
+        var me = p.id === view.who;
+        s += '<circle cx="' + X(p.x) + '" cy="' + Y(p.y) + '" r="' + (me ? 8 : 6) + '" fill="' + (me ? '#c62828' : '#25477b') + '" fill-opacity="' + (me ? 1 : 0.7) + '" stroke="#fff" stroke-width="2"><title>' + esc(p.name) + '\nX：' + fmt(p.x) + '　Y：' + fmt(p.y) + '</title></circle>';
+        var right = X(p.x) > W - 140;   // 右端に近い時は、名前を点の左に出す
+        if (me) s += '<text x="' + (X(p.x) + (right ? -11 : 11)) + '" y="' + (Y(p.y) - 9) + '" font-size="12" font-weight="700" fill="#c62828" text-anchor="' + (right ? 'end' : 'start') + '">' + esc(p.name) + '</text>';
+      });
+      return s + '</svg>';
     }
     function whoRows(me, by) {
       var other = by === 'device' ? 'driver' : 'device', c = countBy(me, function (e) { return keyOfEv(other, e); });
@@ -1139,11 +1315,12 @@
       { id: 'r-tamper', name: 'MEタンパーアラート' },
       { id: 'r-spl', name: 'MEシールドプラス PCW L_REAR BACK' }, { id: 'r-spr', name: 'MEシールドプラス PCW R_REAR BACK' },
       { id: 'r-sdl', name: 'MEシールドプラス PDZ L_REAR BACK' }, { id: 'r-sdr', name: 'MEシールドプラス PDZ R_REAR BACK' },
-      { id: 'RuleHarshBrakingId', name: '急ブレーキ' }
+      { id: 'RuleHarshBrakingId', name: '急ブレーキ' }, { id: 'RuleJackrabbitStartsId', name: '急発進' }
     ];
-    var rate = { 'r-fcw': 0.8, 'r-ufcw': 0.4, 'r-hmw': 2.5, 'r-ldwl': 1.2, 'r-ldwr': 3.0, 'r-pcw': 0.3, 'r-spl': 1.0, 'r-spr': 0.3, 'r-sdl': 1.5, 'r-sdr': 0.5 };
+    var rate = { 'r-fcw': 0.8, 'r-ufcw': 0.4, 'r-hmw': 2.5, 'r-ldwl': 1.2, 'r-ldwr': 3.0, 'r-pcw': 0.3, 'r-spl': 1.0, 'r-spr': 0.3, 'r-sdl': 1.5, 'r-sdr': 0.5,
+      RuleHarshBrakingId: 0.5, RuleJackrabbitStartsId: 0.3 };
     var people = [['古田', '和宏'], ['中村', '孝志'], ['谷', '良秀'], ['幅下', '好政'], ['佐藤', '誠'], ['鈴木', '健'], ['高橋', '翔'], ['伊藤', '大輔']];
-    var devs = ['名古屋101い8840', '名古屋102あ1161', '名古屋102あ1210', '名古屋102あ1302', '宮城200か3315', '宮城200か3401', '名古屋100あ2002', '名古屋100あ2003'];
+    var devs = ['名古屋101い8840', '名古屋102あ1161', '宮城200か3102', '宮城200か3208', '宮城200か3315', '宮城200か3401', '宮城200か3512', '宮城200か3620'];
     var trips = [], ex = {}, t0 = addDays(today(), -200);
     for (var d = 0; d <= 200; d++) {
       var day = addDays(t0, d); if (day.getDay() === 0) continue;
@@ -1174,7 +1351,7 @@
       var s = p.search || {};
       if (p.coordinates) return p.coordinates.map(function (c, i) { return { formattedAddress: '日本、〒980-00' + (10 + i % 80) + ' 宮城県仙台市青葉区 ' + (1 + i % 9) + '丁目' }; });
       if (p.typeName === 'Rule') return rules;
-      // デモ：ミヤコーバス（下に「仙台営業所」）に宮城ナンバーの2台、ほかは別の会社
+      // デモ：ミヤコーバス（下に「仙台営業所」）に宮城ナンバーの6台、ほかは別の会社
       if (p.typeName === 'Group') return [
         { id: 'GroupCompanyId', name: '', children: [{ id: 'g-miyako' }, { id: 'g-other' }] },
         { id: 'g-miyako', name: 'ミヤコーバス', children: [{ id: 'g-sendai' }] },
@@ -1182,7 +1359,7 @@
         { id: 'g-other', name: '名古屋観光', children: [] }];
       if (p.typeName === 'Device') {
         var gs = ((s.groups || []).map(function (g) { return g.id; }));
-        return devs.map(function (n, i) { return { id: 'd' + i, name: n, groups: [{ id: i === 4 ? 'g-miyako' : i === 5 ? 'g-sendai' : 'g-other' }] }; })
+        return devs.map(function (n, i) { return { id: 'd' + i, name: n, groups: [{ id: i < 2 ? 'g-other' : i % 2 ? 'g-sendai' : 'g-miyako' }] }; })
           .filter(function (d) { return !gs.length || gs.indexOf(d.groups[0].id) >= 0; });
       }
       if (p.typeName === 'User') return people.map(function (x, i) { return { id: 'u' + i, firstName: x[0], lastName: x[1], name: 'demo' + i }; });

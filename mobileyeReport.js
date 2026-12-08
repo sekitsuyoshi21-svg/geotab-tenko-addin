@@ -655,28 +655,184 @@
     }
 
     // サマリー
+    // 元の「モービルアイ警報データ」のサマリーと同じ並び：
+    // 見出し（PDF出力）→ 種類別カード → 車両ランキング → 日次 → 時間別 → 警報多発地点
+    var sumView = { mode: store.get('sumMode') || 'count', all: false, map: store.get('sumMap') || 'spot' };
     function renderSummary(list) {
       var prev = evs(data.prevEvents), km = data.km.cur.all, ch = changeText(list.length, prev.length);
-      var drvs = {}, devs = {}; list.forEach(function (e) { drvs[e.drv] = 1; devs[e.dev] = 1; });
-      var shield = list.filter(function (e) { return TYPE[e.type].group === 'shield'; }).length;
-      var keys = presentKeys(list), pk = peakHour(list);
-      var html = '<div class="me-kpis">' +
-        kpi('警報合計', num(list.length) + '件', ch.text, ch.cls) +
-        kpi('1日平均', f1(list.length / data.days) + '件', data.days + '日間') +
-        kpi('100kmあたり', km ? f2(list.length / km * 100) + '件' : '–', '走行 ' + num(km) + 'km') +
-        kpi('シールドプラス', num(shield) + '件', list.length ? '全体の ' + Math.round(shield / list.length * 100) + '%' : '') +
-        kpi('警報ピーク時間', pk ? pad(pk.h) + ':00台' : '–', pk ? pk.n + '件' : '') +
-        kpi('警報が出た対象', Object.keys(drvs).length + '人・' + Object.keys(devs).length + '台', '対象車両 ' + data.deviceCount + '台') +
+      var keys = presentKeys(list), tc = countBy(list, function (e) { return e.type; });
+      var r = range();
+      var html = '<div class="me-sumbar"><div><strong>警報データサマリー</strong><span>' + (COMPANY_GROUP ? esc(COMPANY_GROUP) + '・' : '') + '選択期間の警報傾向（' + md(r.from) + '〜' + md(r.to) + '・' + data.days + '日間）</span></div>' +
+        '<button type="button" class="me-btn me-btn-strong" id="me-sum-pdf">PDF出力</button></div>';
+      // 種類別カード（最初に合計）
+      html += '<div class="me-cards">' +
+        card('合計', list.length, '#25477b', ch.text + (km ? '・100kmあたり ' + f2(list.length / km * 100) + '件' : ''), ch.cls) +
+        keys.map(function (k) {
+          return card(TYPE[k].label, tc[k], TYPE[k].color, '全体の ' + Math.round(tc[k] / list.length * 100) + '%');
+        }).join('') + '</div>';
+      if (!list.length) { $('me-p-summary').innerHTML = html + '<div class="me-box me-empty">この期間・条件の警報はありません</div>'; bindSummary(list); return; }
+
+      // 車両ランキング（色分けした横棒・上位10台）
+      var rows = entityRows('device', list).filter(function (x) { return x.n > 0; });
+      var per = sumView.mode === 'per100';
+      rows.forEach(function (x) { x.val = per ? (x.rate == null ? -1 : x.rate) : x.n; });
+      rows.sort(function (a, b) { return b.val - a.val || b.n - a.n; });
+      var shownRows = sumView.all ? rows : rows.slice(0, 10);
+      var maxV = Math.max.apply(null, shownRows.map(function (x) { return x.val; }).concat([0.0001]));
+      html += '<div class="me-box me-sum-rank"><div class="me-boxhead"><h2>車両ランキング<small>' + (per ? '走行100kmあたりの警報件数' : '警報の件数') + 'が多い順</small></h2>' +
+        '<span class="me-seg" id="me-sum-mode"><button type="button" data-mode="count" class="' + (per ? '' : 'on') + '">実数</button><button type="button" data-mode="per100" class="' + (per ? 'on' : '') + '">100kmあたり</button></span></div>' +
+        legend(keys) +
+        '<div class="me-rankbars">' + shownRows.map(function (x, i) {
+          var segs = keys.map(function (k) {
+            var c = x.c[k] || 0; if (!c) return '';
+            var w = (per ? (x.rate || 0) * c / x.n : c) / maxV * 100;
+            return '<span style="width:' + w + '%;background:' + TYPE[k].color + '" title="' + esc(TYPE[k].label) + '：' + c + '件"></span>';
+          }).join('');
+          return '<div class="me-rankrow click" data-who="' + esc(x.id) + '" title="クリックすると車両分析を開きます">' +
+            '<span class="me-rankno' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span>' +
+            '<span class="me-rankname"><b>' + esc(x.name) + '</b><small>' + (x.km ? num(x.km) + ' km走行' : '走行距離なし') + '</small></span>' +
+            '<span class="me-rankbar">' + segs + '</span>' +
+            '<span class="me-rankval">' + (per ? (x.rate == null ? '–' : f2(x.rate)) + '<small>件/100km</small>' : num(x.n) + '<small>件</small>') + '</span></div>';
+        }).join('') + '</div>' +
+        (rows.length > 10 ? '<button type="button" class="me-link" id="me-sum-all">' + (sumView.all ? '上位10台に戻す' : 'すべて表示（' + rows.length + '台）') + '</button>' : '') +
         '</div>';
-      if (!list.length) { $('me-p-summary').innerHTML = html + '<div class="me-box me-empty">この期間・条件の警報はありません</div>'; return; }
-      var days = dayLabels().map(md);
-      html += '<div class="me-grid2">' +
-        '<div class="me-box"><h2>警報の種類別</h2>' + hbars(typeRows(list), '件') + '</div>' +
-        '<div class="me-box"><h2>日別の推移</h2>' + vbars(days, dailySeries(list, keys), { maxLabels: 16, fmt: dayFmt }) + legend(keys) + '</div>' +
-        '<div class="me-box"><h2>時間帯別<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys), { fmt: hourFmt }) + legend(keys) + '</div>' +
-        '<div class="me-box"><h2>曜日別</h2>' + vbars(['月', '火', '水', '木', '金', '土', '日'], wdSeries(list, keys), { fmt: function (lb) { return lb + '曜日'; } }) + legend(keys) + '</div>' +
-        '</div>';
+
+      html += '<div class="me-box"><h2>日次警報データ</h2>' + vbars(dayLabels().map(md), dailySeries(list, keys), { maxLabels: 16, fmt: dayFmt }) + legend(keys) + '</div>';
+      html += '<div class="me-box"><h2>時間別警報データ<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys), { fmt: hourFmt }) + legend(keys) + '</div>';
+      html += '<div class="me-box me-hot"><div class="me-boxhead"><h2>警報多発地点<small id="me-hot-sub"></small></h2>' +
+        '<span class="me-seg" id="me-hot-mode"><button type="button" data-map="spot" class="' + (sumView.map === 'spot' ? 'on' : '') + '">地点</button><button type="button" data-map="heat" class="' + (sumView.map === 'heat' ? 'on' : '') + '">ヒートマップ</button></span></div>' +
+        '<div class="me-hotslot" id="me-hotslot"><div id="me-hotnote" class="me-mapnote" hidden></div></div>' +
+        '<div id="me-hotlist" class="me-hotlist"></div></div>';
       $('me-p-summary').innerHTML = html;
+      bindSummary(list);
+      attachHotMap(list);
+    }
+    function card(label, n, color, desc, cls) {
+      return '<div class="me-card"><span class="me-card-n" style="color:' + color + '">' + num(n || 0) + '</span>' +
+        '<span class="me-card-l">' + esc(label) + '</span>' + (desc ? '<span class="me-card-d ' + (cls || '') + '">' + esc(desc) + '</span>' : '') +
+        '<i style="background:' + color + '"></i></div>';
+    }
+    function bindSummary(list) {
+      var pdf = $('me-sum-pdf'); if (pdf) pdf.addEventListener('click', function () { printPanel('summary'); });
+      Array.prototype.forEach.call(document.querySelectorAll('#me-sum-mode button'), function (b) {
+        b.addEventListener('click', function () { sumView.mode = b.dataset.mode; store.set('sumMode', sumView.mode); render(); });
+      });
+      var all = $('me-sum-all'); if (all) all.addEventListener('click', function () { sumView.all = !sumView.all; render(); });
+      Array.prototype.forEach.call(document.querySelectorAll('#me-p-summary .me-rankrow[data-who]'), function (row) {
+        row.addEventListener('click', function () { view.who = row.dataset.who; view.tab = 'driver'; store.set('tab', 'driver'); render(); window.scrollTo(0, 0); });
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('#me-hot-mode button'), function (b) {
+        b.addEventListener('click', function () {
+          sumView.map = b.dataset.map; store.set('sumMap', sumView.map);
+          Array.prototype.forEach.call(document.querySelectorAll('#me-hot-mode button'), function (x) { x.classList.toggle('on', x === b); });
+          drawHot(hotList);
+        });
+      });
+    }
+
+    // ----- 警報多発地点の地図 -----
+    var hotObj = null, hotEl = null, hotLayer = null, hotGen = 0, hotList = [], hotFitKey = '', spotAddr = {};
+    var HOT_MAX = 3000;   // 位置を調べる警報の上限（多すぎると時間がかかるため）
+    function hotNote(t) { var n = $('me-hotnote'); if (n) { n.textContent = t || ''; n.hidden = !t; } }
+    function attachHotMap(list) {
+      var slot = $('me-hotslot'); if (!slot) return;
+      if (!window.L) { hotNote('地図を読み込めませんでした（インターネットの接続を確認してください）'); return; }
+      if (!hotEl) {
+        hotEl = document.createElement('div'); hotEl.id = 'me-hotmap'; slot.appendChild(hotEl);
+        hotObj = L.map(hotEl).setView([36.5, 138], 5);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(hotObj);
+        hotLayer = L.layerGroup().addTo(hotObj);
+      } else slot.appendChild(hotEl);
+      setTimeout(function () { hotObj.invalidateSize(); }, 0);
+      var target = list.slice(0, HOT_MAX), gen = ++hotGen;
+      hotList = target;
+      target.forEach(function (e) { evById[e.id] = e; });
+      var need = target.filter(function (e) { return !(e.id in posCache); });
+      $('me-hot-sub').textContent = list.length > HOT_MAX ? '新しい順に ' + num(HOT_MAX) + '件まで' : '';
+      drawHot(target);
+      if (!need.length) return;
+      hotNote('警報の場所を調べています…（' + num(need.length) + '件）');
+      multiChunk(api, need.map(posCall), 50).then(function (res) {
+        need.forEach(function (e, i) { posCache[e.id] = nearestPos(e, res[i]); });
+        if (gen !== hotGen) return;
+        hotNote(''); drawHot(target);
+      }).catch(function () { if (gen === hotGen) hotNote('警報の場所を調べられませんでした'); });
+    }
+    // 約100m四方ごとにまとめて「地点」にする
+    function hotSpots(list) {
+      var g = {};
+      list.forEach(function (e) {
+        var p = posCache[e.id]; if (!p) return;
+        var k = (Math.round(p.lat * 1000) / 1000) + ',' + (Math.round(p.lng * 1000) / 1000);
+        var s = g[k] || (g[k] = { key: k, lat: 0, lng: 0, n: 0, c: {}, ids: [], addr: spotAddr[k] });
+        s.lat += p.lat; s.lng += p.lng; s.n++; s.c[e.type] = (s.c[e.type] || 0) + 1; s.ids.push(e.id);
+      });
+      return Object.keys(g).map(function (k) { var s = g[k]; s.lat /= s.n; s.lng /= s.n; return s; }).sort(function (a, b) { return b.n - a.n; });
+    }
+    function drawHot(list) {
+      if (!hotObj) return;
+      hotLayer.clearLayers();
+      var spots = hotSpots(list), pts = [];
+      if (sumView.map === 'heat' && L.heatLayer) {
+        var heat = [];
+        list.forEach(function (e) { var p = posCache[e.id]; if (p) heat.push([p.lat, p.lng, 1]); });
+        if (heat.length) L.heatLayer(heat, { radius: 22, blur: 18, maxZoom: 16, minOpacity: 0.35 }).addTo(hotLayer);
+      } else {
+        var maxN = spots.length ? spots[0].n : 1;
+        spots.forEach(function (s) {
+          var top = Object.keys(s.c).sort(function (a, b) { return s.c[b] - s.c[a]; })[0];
+          var m = L.circleMarker([s.lat, s.lng], { radius: 5 + 13 * Math.sqrt(s.n / maxN), color: '#fff', weight: 2, fillColor: TYPE[top].color, fillOpacity: 0.85 });
+          m.bindTooltip(s.n + '件（最多：' + TYPE[top].label + '）');
+          m.on('click', function () { spotPopup(s, m); });
+          m.addTo(hotLayer);
+        });
+      }
+      spots.forEach(function (s) { pts.push([s.lat, s.lng]); });
+      var fitKey = list.length + ':' + spots.length;
+      if (pts.length && fitKey !== hotFitKey) { hotObj.fitBounds(pts, { padding: [30, 30], maxZoom: 15 }); hotFitKey = fitKey; }
+      renderHotList(spots.slice(0, 5));
+    }
+    function spotBody(s, addr) {
+      var rows = Object.keys(s.c).sort(function (a, b) { return s.c[b] - s.c[a]; });
+      return '<div class="me-pop"><b>この地点の警報 ' + s.n + '件</b><br><span class="me-sub">' + (addr ? esc(addr) : '住所を調べています…') + '</span>' +
+        rows.map(function (k) { return '<br><i class="me-dotc" style="background:' + TYPE[k].color + '"></i>' + esc(TYPE[k].label) + '　' + s.c[k] + '件'; }).join('') +
+        '<br><a href="https://www.google.com/maps?q=' + s.lat + ',' + s.lng + '" target="_blank" rel="noopener">Googleマップで開く</a></div>';
+    }
+    function spotPopup(s, m) {
+      var pop = L.popup().setLatLng([s.lat, s.lng]).setContent(spotBody(s, s.addr)).openOn(hotObj);
+      if (s.addr) return;
+      multiCall(api, [['GetAddresses', { coordinates: [{ x: s.lng, y: s.lat }] }]]).then(function (r) {
+        var a = r && r[0] && r[0][0]; s.addr = spotAddr[s.key] = ((a && a.formattedAddress) || '').replace(/^日本、\s*/, '') || (s.lat.toFixed(5) + ', ' + s.lng.toFixed(5));
+        pop.setContent(spotBody(s, s.addr));
+      }).catch(function () { /* 住所なしでも表示は続ける */ });
+    }
+    // 地図の下：件数の多い地点 上位5か所
+    function renderHotList(top) {
+      var box = $('me-hotlist'); if (!box) return;
+      if (!top.length) { box.innerHTML = ''; return; }
+      box.innerHTML = '<h3>警報の多い地点（上位' + top.length + 'か所）</h3><ol>' + top.map(function (s, i) {
+        var keys = Object.keys(s.c).sort(function (a, b) { return s.c[b] - s.c[a]; });
+        return '<li data-spot="' + i + '"><b>' + s.n + '件</b> <span class="me-hotaddr">' + (s.addr ? esc(s.addr) : '住所を調べています…') + '</span> ' +
+          keys.slice(0, 3).map(function (k) { return '<span class="me-tag" style="background:' + TYPE[k].color + '">' + esc(TYPE[k].label) + ' ' + s.c[k] + '</span>'; }).join(' ') + '</li>';
+      }).join('') + '</ol>';
+      Array.prototype.forEach.call(box.querySelectorAll('li[data-spot]'), function (li) {
+        li.addEventListener('click', function () { var s = top[+li.dataset.spot]; hotObj.setView([s.lat, s.lng], 16); spotPopup(s); });
+      });
+      var need = top.filter(function (s) { return !s.addr; });
+      if (!need.length) return;
+      multiCall(api, [['GetAddresses', { coordinates: need.map(function (s) { return { x: s.lng, y: s.lat }; }) }]]).then(function (r) {
+        need.forEach(function (s, j) { var a = r && r[0] && r[0][j]; s.addr = spotAddr[s.key] = ((a && a.formattedAddress) || '').replace(/^日本、\s*/, '') || (s.lat.toFixed(5) + ', ' + s.lng.toFixed(5)); });
+        Array.prototype.forEach.call(box.querySelectorAll('li[data-spot]'), function (li) { var s = top[+li.dataset.spot]; li.querySelector('.me-hotaddr').textContent = s.addr || ''; });
+      }).catch(function () { /* 住所なしでも表示は続ける */ });
+    }
+
+    // PDF出力：印刷画面を開く（「PDFに保存」を選ぶとPDFになる）
+    function printPanel(name) {
+      document.body.classList.add('me-printing-' + name);
+      var done = function () { document.body.classList.remove('me-printing-' + name); window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+      if (hotObj) hotObj.invalidateSize();
+      setTimeout(function () { window.print(); setTimeout(done, 1000); }, 300);
     }
     function dayFmt(lb, i) { var d = addDays(data.from, i); return md(d) + '（' + WD[d.getDay()] + '）'; }
     function hourFmt(lb) { return pad(+lb) + ':00〜' + pad(+lb) + ':59'; }

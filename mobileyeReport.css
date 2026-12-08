@@ -174,3 +174,47 @@ table.me-table { border-collapse: collapse; width: 100%; min-width: 720px; }
 .me-maphint { position: absolute; z-index: 1000; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(255,255,255,.95); padding: 18px 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,.15); font-size: 14px; color: #666; text-align: center; max-width: 300px; pointer-events: none; }
 .me-maphint[hidden] { display: none; }.me-split { grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); }
 @media (max-width: 1000px) { .me-split { grid-template-columns: 1fr; } }
+
+/* サマリー（元の「モービルアイ警報データ」に合わせた形） */
+.me-sumbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 13px 16px; margin-bottom: 12px; }
+.me-sumbar > div { display: flex; flex-direction: column; gap: 3px; }
+.me-sumbar strong { font-size: 16px; }
+.me-sumbar span { font-size: 12px; color: var(--muted); }
+.me-btn-strong { background: #25477b; color: #fff; border-color: #25477b; font-weight: 700; }
+.me-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.me-card { position: relative; overflow: hidden; background: #fff; border-radius: 8px; padding: 12px 14px 14px; box-shadow: 0 1px 3px rgba(16,24,40,.08); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.me-card-n { font-size: 24px; font-weight: 700; line-height: 1.1; }
+.me-card-l { font-size: 13px; font-weight: 600; color: #555; }
+.me-card-d { font-size: 11px; color: #999; }
+.me-card-d.up { color: #c62828; } .me-card-d.down { color: #2e7d32; }
+.me-card i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; }
+.me-boxhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.me-sum-rank .me-legend { margin: 2px 0 10px; }
+.me-rankbars { display: flex; flex-direction: column; }
+.me-rankrow { display: grid; grid-template-columns: 40px minmax(150px, 220px) minmax(0, 1fr) 120px; gap: 12px; align-items: center; padding: 8px 4px; border-bottom: 1px solid #eef2f6; cursor: pointer; }
+.me-rankrow:hover { background: #f8fafc; }
+.me-rankname { display: flex; flex-direction: column; min-width: 0; }
+.me-rankname b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me-rankname small { font-size: 11px; color: #98a2b3; }
+.me-rankbar { display: flex; height: 18px; background: #edf1f5; border-radius: 4px; overflow: hidden; }
+.me-rankbar span { display: block; height: 100%; }
+.me-rankbar span + span { border-left: 1px solid #fff; }
+.me-rankval { text-align: right; font-size: 16px; font-weight: 700; color: #25477b; white-space: nowrap; }
+.me-rankval small { font-size: 11px; font-weight: 500; color: #667085; margin-left: 3px; }
+.me-hotslot { position: relative; height: 520px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #eef3f7; margin-top: 8px; }
+#me-hotmap { position: absolute; inset: 0; }
+.me-hotlist h3 { font-size: 14px; margin: 14px 0 6px; }
+.me-hotlist ol { margin: 0; padding-left: 22px; }
+.me-hotlist li { padding: 5px 0; font-size: 13px; cursor: pointer; }
+.me-hotlist li:hover { color: var(--accent); }
+.me-hotaddr { color: #555; margin: 0 6px; }
+.me-dotc { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+@media (max-width: 900px) { .me-rankrow { grid-template-columns: 32px 130px minmax(0, 1fr) 96px; gap: 8px; } .me-hotslot { height: 380px; } }
+@media print {
+  body.me-printing-summary .me-head, body.me-printing-summary .me-bar, body.me-printing-summary .me-tabs, body.me-printing-summary .me-msg,
+  body.me-printing-summary .me-rules, body.me-printing-summary .me-foot, body.me-printing-summary .me-seg, body.me-printing-summary #me-sum-pdf,
+  body.me-printing-summary #me-sum-all, body.me-printing-summary .leaflet-control-zoom { display: none !important; }
+  body.me-printing-summary .me-box, body.me-printing-summary .me-cards { break-inside: avoid; box-shadow: none; }
+  body.me-printing-summary .me-hotslot { height: 420px; }
+  body.me-printing-summary .me-sumbar { border: 0; padding: 0 0 8px; }
+}

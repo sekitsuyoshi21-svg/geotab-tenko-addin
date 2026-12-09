@@ -890,7 +890,7 @@
           id: key,
           name: unit === 'driver' ? (userName[key] || key) : (devName[key] || key),
           dayKm: 0, baseKm: 0, c: c, kmByDay: zeros(), dayTrips: [],   // dayTrips：前日の走行（連続運転時間の計算用）
-          pts: { day: 0, base: 0, byDay: zeros(), dayTypes: {} },   // 安全スコア用の重み付き点数（dayTypes：前日の種類別の回数）
+          pts: { day: 0, base: 0, byDay: zeros(), dayTypes: {}, dayPts: {} },   // 安全スコア用の重み付き点数（dayTypes：前日の種類別の回数）
           kmDevDay: {},                                // 車両ごと・日ごとの走行距離（燃費の計算用）
           devs: {}, drvs: {}   // 前日にこの対象と組んだ車両／ドライバー（絞り込み用）
         };
@@ -992,6 +992,7 @@
         var p = ent(key).pts, di = dayIndex(ev.activeFrom);
         if (s === 'day') p.dayTypes[r.label] = (p.dayTypes[r.label] || 0) + 1;
         if (!take(key + '|' + di + '|' + r.label, r.cap)) return;
+        if (s === 'day') p.dayPts[r.label] = (p.dayPts[r.label] || 0) + r.w;   // 前日の種類別の減点ポイント（内訳の表示用）
         p[s] += r.w;
         p.byDay[di] += r.w;
       });
@@ -1268,9 +1269,31 @@
       var s = r.score;
       if (!s) return '<td class="tk-score na" title="スコアに使う警報（脇見・スマホ使用・居眠り・衝突・速度超過など）のルールが見つからないため計算できません">—</td>';
       var drop = s.base != null && s.day <= s.base - 10;   // 普段より10点以上低い
-      return '<td class="tk-score" title="危険度の高い警報（脇見・スマホ使用・居眠り・衝突など）と速度超過で計算（脇見：2秒以上を1回につき減点1）">' +
+      var b = scoreBreak(r);
+      return '<td class="tk-score" title="' + esc(b.text) + '">' +
         '<div class="cnt ' + scoreCls(s.day) + '">' + s.day + '<small>点</small>' + (drop ? '<span class="tk-arrow">▼</span>' : '') + '</div>' +
-        '<div class="rate">' + CONFIG.baselineDays + '日 ' + (s.base == null ? '–' : s.base + '点') + '</div></td>';
+        '<div class="rate">' + CONFIG.baselineDays + '日 ' + (s.base == null ? '–' : s.base + '点') + '</div>' + b.html + '</td>';
+    }
+    // 安全スコアの減点ポイントの内訳（前日）：警報 回数×1回のポイント＝ポイント、合計、走行距離、100kmあたり
+    function scoreBreak(r) {
+      var S = CONFIG.score, w = {};
+      S.types.forEach(function (t) { if (t.label && w[t.label] == null) w[t.label] = t.w; });
+      var p = r.pts || {}, n = p.dayTypes || {}, pt = p.dayPts || {};
+      var items = Object.keys(n).map(function (k) { return { label: k, n: n[k], w: w[k], pts: pt[k] || 0 }; })
+        .sort(function (a, b) { return b.pts - a.pts || b.n - a.n; });
+      var total = p.day || 0, km = r.dayKm || 0, calcKm = Math.max(km, S.minKm);
+      var per = total / calcKm * 100;
+      var kmText = Math.round(km) + 'km' + (km < S.minKm ? '（' + S.minKm + 'kmとして計算）' : '');
+      if (!items.length) {
+        return { html: '<div class="tk-sbrk none">減点なし</div>', text: '前日の減点ポイント：なし（' + kmText + '）' };
+      }
+      var line = function (x) { return x.label + ' ' + x.n + '回×' + x.w + '＝' + x.pts; };
+      var html = '<ul class="tk-sbrk">' + items.map(function (x) { return '<li>' + esc(line(x)) + '</li>'; }).join('') +
+        '<li class="tot">計 ' + total + 'pt ／ ' + esc(kmText) + '</li>' +
+        '<li class="tot">100kmあたり ' + fmt1(per) + 'pt</li></ul>';
+      var text = '前日の減点ポイント：' + items.map(line).join('、') + '。合計 ' + total + 'pt ／ 走行 ' + kmText +
+        ' → 100kmあたり ' + fmt1(per) + 'pt → ' + r.score.day + '点（100 × e^(−' + fmt1(per) + '÷20)）';
+      return { html: html, text: text };
     }
     // 燃費の列（前日と7日間の平均。km/L）
     function fuelCellHtml(r) {
@@ -1407,7 +1430,7 @@
       out.push({ th: $('th-back'), label: 'センター戻り', text: place + 'を出て' + CONFIG.runs.minAwayKm + 'km以上走り、戻ってきた前日の回数と、戻った時刻。' +
         '「' + CONFIG.baselineDays + '日平均」は過去' + CONFIG.baselineDays + '日間の1日あたりの回数です。' });
       out.push({ th: $('th-score'), label: '安全スコア', text: 'ヒートマップダッシュボードと同じ安全スコア（100点満点）。危険度の高い警報と速度超過の回数を、走行100kmあたりに直して減点します。' +
-        '「' + CONFIG.baselineDays + '日」は過去' + CONFIG.baselineDays + '日間のスコア。減点の内訳は表の下の「安全スコアの内訳」を見てください。' });
+        '「' + CONFIG.baselineDays + '日」は過去' + CONFIG.baselineDays + '日間のスコア。点数の下に、前日の減点ポイントの内訳（警報 回数×1回のポイント）と、走行距離・100kmあたりのポイントを表示します。1回あたりのポイントは表の下の「安全スコアの内訳」を見てください。' });
       out.push({ th: $('th-fuel'), label: '燃費', text: '前日の燃費（km/L）＝走行距離÷燃料使用量。燃料使用量は、燃料の累計の1日の差から計算します。' +
         '「' + CONFIG.baselineDays + '日平均」は過去' + CONFIG.baselineDays + '日間の燃費です。' });
       if (!$('th-me').hidden) out.push({ th: $('th-me'), label: 'モービルアイ', text: 'モービルアイの警報（追突・車間・車線逸脱・歩行者）の前日の回数と、走行100kmあたりの回数・過去' + CONFIG.baselineDays + '日間の平均です。' });
@@ -1621,7 +1644,7 @@
       }
       if (row.score) {
         html += panel('安全スコア（点）', '前日 ' + row.score.day + '点 ・ ' + CONFIG.baselineDays + '日 ' + (row.score.base == null ? '–' : row.score.base + '点') +
-          '（危険度の高い警報と速度超過で計算・100点満点）', weekChart(row.score.byDay, days, '点', true));
+          '（危険度の高い警報と速度超過で計算・100点満点）<br>' + esc(scoreBreak(row).text), weekChart(row.score.byDay, days, '点', true));
       }
       if (row.fuel) {
         var f2 = function (v) { return v == null ? '–' : v.toFixed(2); };

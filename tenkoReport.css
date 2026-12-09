@@ -249,6 +249,11 @@
 #tenko .tk-score .cnt, #tenko .tk-fuel .cnt { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #tenko .tk-score .cnt small, #tenko .tk-fuel .cnt small { font-size: 12px; font-weight: 400; margin-left: 1px; }
 #tenko .tk-score .rate, #tenko .tk-fuel .rate { font-size: 11px; color: var(--tk-gray); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 安全スコアの減点ポイントの内訳（前日） */
+#tenko .tk-sbrk { list-style: none; margin: 6px 0 0; padding: 5px 0 0; border-top: 1px dashed #d6dbe3; font-size: 11px; line-height: 1.5; color: #374151; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#tenko .tk-sbrk li.tot { color: var(--tk-gray); }
+#tenko .tk-sbrk li.tot:first-of-type { margin-top: 2px; }
+#tenko .tk-sbrk.none { color: var(--tk-gray); }
 #tenko .tk-score .s-good { color: var(--tk-green); }
 #tenko .tk-score .s-mid { color: #b45309; }
 #tenko .tk-score .s-bad { color: var(--tk-red); }

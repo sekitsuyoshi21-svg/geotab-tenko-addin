@@ -89,7 +89,7 @@ table.me-table { border-collapse: collapse; width: 100%; min-width: 720px; }
 .me-table td.r, .me-table th.r { text-align: right; }
 .me-table tbody tr:hover { background: #f8fafc; }
 .me-table tr.click { cursor: pointer; }
-.me-tag { display: inline-block; border-radius: 4px; padding: 2px 8px; font-size: 12px; font-weight: 700; color: #fff; }
+.me-tag { display: inline-block; border-radius: 4px; padding: 2px 8px; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 0 2px rgba(0,0,0,.55), 0 1px 1px rgba(0,0,0,.35); }
 .me-sub { color: var(--muted); font-size: 12px; }
 .me-more { display: block; margin: 12px auto 0; }
 .me-maplink { border: 1px solid var(--line); background: #fff; border-radius: 4px; padding: 2px 8px; font-size: 12px; color: var(--accent); }

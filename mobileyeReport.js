@@ -10,7 +10,7 @@
   window.geotab = window.geotab || {};
   geotab.addin = geotab.addin || {};
 
-  var VERSION = '1.5.0';
+  var VERSION = '1.5.1';
 
   // ドライバーを表示するか（運転手を MyGeotab で確定しない運用のため、表示しない＝車両だけで見る）
   var USE_DRIVER = false;
@@ -40,11 +40,14 @@
     { key: 'ldwR',   label: '右車線逸脱警報',    group: 'me', color: '#42a5f5' },
     { key: 'ldw',    label: '車線逸脱警報',      group: 'me', color: '#1e88e5' },
     { key: 'pcw',    label: '歩行者警報',        group: 'me', color: '#7b1fa2' },
-    { key: 'shPcwL', label: 'シールド+ PCW 左後方', group: 'shield', color: '#00796b' },
-    { key: 'shPcwR', label: 'シールド+ PCW 右後方', group: 'shield', color: '#26a69a' },
-    { key: 'shPdzL', label: 'シールド+ PDZ 左後方', group: 'shield', color: '#2e7d32' },
-    { key: 'shPdzR', label: 'シールド+ PDZ 右後方', group: 'shield', color: '#7cb342' },
-    { key: 'shOther', label: 'シールド+ その他',   group: 'shield', color: '#558b2f' },
+    // v1.5.1：シールドプラスの色。PCW＝赤系、PDZ＝青系（藍色）で分ける。
+    //   PCW は左後方（左折の巻き込み）を最も目立つ鮮やかな赤、右後方は淡い赤。
+    //   PDZ は左後方を濃い藍色、右後方を明るい藍色。白文字のタグでも読める濃さにしている
+    { key: 'shPcwL', label: 'シールド+ PCW 左後方', group: 'shield', color: '#d50000' },
+    { key: 'shPcwR', label: 'シールド+ PCW 右後方', group: 'shield', color: '#e57373' },
+    { key: 'shPdzL', label: 'シールド+ PDZ 左後方', group: 'shield', color: '#283593' },
+    { key: 'shPdzR', label: 'シールド+ PDZ 右後方', group: 'shield', color: '#5c6bc0' },
+    { key: 'shOther', label: 'シールド+ その他',   group: 'shield', color: '#9e9d24' },
     { key: 'other',  label: 'その他のME警報',    group: 'me', color: '#757575' }
   ];
   var TYPE = {}; TYPES.forEach(function (t) { TYPE[t.key] = t; });

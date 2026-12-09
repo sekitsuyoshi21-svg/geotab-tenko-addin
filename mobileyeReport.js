@@ -42,11 +42,11 @@
     { key: 'pcw',    label: '歩行者警報',        group: 'me', color: '#7b1fa2' },
     // v1.5.1：シールドプラスの色。PCW＝赤系、PDZ＝青系（藍色）で分ける。
     //   PCW は左後方（左折の巻き込み）を最も目立つ鮮やかな赤、右後方は淡い赤。
-    //   PDZ は件数が多く、濃い色だとグラフで目立ちすぎるため、淡い藍色（左後方をやや濃く）にしている
+    //   PDZ は件数が多く、濃い色だとグラフで目立ちすぎるため、軽い緑（左後方をやや濃く）にしている
     { key: 'shPcwL', label: 'シールド+ PCW 左後方', group: 'shield', color: '#d50000' },
     { key: 'shPcwR', label: 'シールド+ PCW 右後方', group: 'shield', color: '#e57373' },
-    { key: 'shPdzL', label: 'シールド+ PDZ 左後方', group: 'shield', color: '#8c9ad6' },
-    { key: 'shPdzR', label: 'シールド+ PDZ 右後方', group: 'shield', color: '#b4bde8' },
+    { key: 'shPdzL', label: 'シールド+ PDZ 左後方', group: 'shield', color: '#8cc98f' },
+    { key: 'shPdzR', label: 'シールド+ PDZ 右後方', group: 'shield', color: '#bfe3c0' },
     { key: 'shOther', label: 'シールド+ その他',   group: 'shield', color: '#9e9d24' },
     { key: 'other',  label: 'その他のME警報',    group: 'me', color: '#757575' }
   ];

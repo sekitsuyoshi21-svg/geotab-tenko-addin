@@ -10,7 +10,7 @@
   window.geotab = window.geotab || {};
   geotab.addin = geotab.addin || {};
 
-  var VERSION = '1.5.1';
+  var VERSION = '1.5.2';
 
   // ドライバーを表示するか（運転手を MyGeotab で確定しない運用のため、表示しない＝車両だけで見る）
   var USE_DRIVER = false;
@@ -786,8 +786,12 @@
         (rows.length > 10 ? '<button type="button" class="me-link" id="me-sum-all">' + (sumView.all ? '上位10台に戻す' : 'すべて表示（' + rows.length + '台）') + '</button>' : '') +
         '</div>';
 
-      html += '<div class="me-box"><h2>日次警報データ</h2>' + vbars(dayLabels().map(md), dailySeries(list, keys), { maxLabels: 16, fmt: dayFmt }) + legend(keys) + '</div>';
-      html += '<div class="me-box"><h2>時間別警報データ<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys), { fmt: hourFmt }) + legend(keys) + '</div>';
+      // v1.5.2：日次と時間別のグラフを半分の幅にして横に並べる（狭い画面では縦に並ぶ）。
+      //   幅を半分にしても文字が小さくならないよう、グラフの描画幅を 420 にしている
+      html += '<div class="me-grid2 me-charts2">' +
+        '<div class="me-box"><h2>日次警報データ</h2>' + vbars(dayLabels().map(md), dailySeries(list, keys), { w: 420, h: 200, maxLabels: 10, fmt: dayFmt }) + legend(keys) + '</div>' +
+        '<div class="me-box"><h2>時間別警報データ<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys), { w: 420, h: 200, maxLabels: 24, fmt: hourFmt }) + legend(keys) + '</div>' +
+        '</div>';
       html += '<div class="me-box me-hot"><div class="me-boxhead"><h2>警報多発地点<small id="me-hot-sub"></small></h2>' +
         '<span class="me-seg" id="me-hot-mode"><button type="button" data-map="spot" class="' + (sumView.map === 'spot' ? 'on' : '') + '">地点</button><button type="button" data-map="heat" class="' + (sumView.map === 'heat' ? 'on' : '') + '">ヒートマップ</button></span></div>' +
         '<div class="me-hotslot" id="me-hotslot"><div id="me-hotnote" class="me-mapnote" hidden></div></div>' +

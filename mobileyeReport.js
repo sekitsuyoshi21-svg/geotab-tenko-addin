@@ -752,8 +752,21 @@
         .sort(function (a, b) { return b.v - a.v; });
     }
     function presentKeys(list) { var c = countBy(list, function (e) { return e.type; }); return TYPES.filter(function (t) { return c[t.key]; }).map(function (t) { return t.key; }); }
+    // 前の期間との比べ方（v1.5.2）：前の期間が少ない（10件未満）時は % にせず件数で、3倍以上は「約N倍」で表す
+    //   （例：前の期間 1件 → 1425件 を「142400%増」と出さない）
+    var FEW_PREV = 10;
+    function changeWords(cur, prev) {
+      if (cur === prev) return '変わっていません';
+      if (prev < FEW_PREV) return '前の期間は ' + num(prev) + '件だけで、' + (cur > prev ? num(cur - prev) + '件増えています' : num(prev - cur) + '件減っています');
+      if (cur >= prev * 3) return '約' + f1(cur / prev) + '倍に増えています';
+      var ch = Math.round((cur - prev) / prev * 100);
+      return ch > 0 ? ch + '% 増えています' : ch < 0 ? (-ch) + '% 減っています' : 'ほぼ変わっていません';
+    }
     function changeText(cur, prev) {
       if (!prev) return { text: '前の期間：0件', cls: '' };
+      var cls = cur > prev ? 'up' : cur < prev ? 'down' : '';
+      if (prev < FEW_PREV) return { text: '前の期間 ' + num(prev) + '件（' + (cur >= prev ? '+' : '') + num(cur - prev) + '件）', cls: cls };
+      if (cur >= prev * 3) return { text: '前の期間の約' + f1(cur / prev) + '倍（' + num(prev) + '件）', cls: cls };
       var ch = Math.round((cur - prev) / prev * 100);
       return { text: '前の期間より ' + (ch > 0 ? '+' : '') + ch + '%（' + num(prev) + '件）', cls: ch > 0 ? 'up' : ch < 0 ? 'down' : '' };
     }
@@ -1428,8 +1441,9 @@
       if (tr[0]) s += '最多は ' + tr[0].label + '（' + Math.round(tr[0].v / me.length * 100) + '%）。';
       out.push(s);
       if (prev.length) {
-        var ch = Math.round((me.length - prev.length) / prev.length * 100);
-        out.push('前の同じ長さの期間（' + prev.length + '件）より ' + (ch > 0 ? ch + '% 増えています。' : ch < 0 ? (-ch) + '% 減っています。' : '変わっていません。'));
+        var cw = changeWords(me.length, prev.length);
+        out.push(prev.length < FEW_PREV ? '前の同じ長さの期間と比べて、' + cw + '。'
+          : '前の同じ長さの期間（' + num(prev.length) + '件）より ' + cw + '。');
       } else out.push('前の同じ長さの期間は警報がありませんでした。');
       if (row.rate != null && fleetRate) {
         var ratio = row.rate / fleetRate;

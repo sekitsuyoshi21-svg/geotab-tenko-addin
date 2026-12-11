@@ -298,11 +298,19 @@
     var id = 'c' + (++chartSeq);
     CHARTS[id] = { labels: labels, series: series, fmt: opt.fmt };
     var W = opt.w || 760, H = opt.h || 220, ml = 36, mr = 8, mt = 10, mb = 28;
-    var n = labels.length, totals = labels.map(function (_, i) { return series.reduce(function (a, s) { return a + (s.values[i] || 0); }, 0); });
+    var n = labels.length;
+    // opt.fit：1本あたりの幅（px）。棒の本数に合わせてグラフの幅を変える（少ない時は狭く、多い時は広く。最大 fitMax）。
+    //   max-width を付けるので、本数が少ない時に横に引き伸ばされない
+    var fitStyle = '';
+    if (opt.fit) {
+      W = Math.round(Math.min(Math.max(ml + mr + n * opt.fit, opt.fitMin || 360), opt.fitMax || 1100));
+      fitStyle = ' style="max-width:' + W + 'px"';
+    }
+    var totals = labels.map(function (_, i) { return series.reduce(function (a, s) { return a + (s.values[i] || 0); }, 0); });
     var max = Math.max.apply(null, totals.concat([1]));
     var step = max <= 5 ? 1 : Math.pow(10, Math.floor(Math.log10(max))) * (max / Math.pow(10, Math.floor(Math.log10(max))) > 5 ? 2 : 1);
     var top = Math.ceil(max / step) * step;
-    var bw = (W - ml - mr) / n, s = '<svg class="me-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" data-chart="' + id + '">';
+    var bw = (W - ml - mr) / n, s = '<svg class="me-svg" viewBox="0 0 ' + W + ' ' + H + '"' + fitStyle + ' role="img" data-chart="' + id + '">';
     for (var g = 0; g <= top; g += step) {
       var y = mt + (H - mt - mb) * (1 - g / top);
       s += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + y + '" y2="' + y + '" stroke="#e5e7eb"/>' +
@@ -787,10 +795,10 @@
         '</div>';
 
       // v1.5.2：日次と時間別のグラフを半分の幅にして横に並べる（狭い画面では縦に並ぶ）。
-      //   幅を半分にしても文字が小さくならないよう、グラフの描画幅を 420 にしている
+      //   グラフの幅は棒の本数に合わせる（fit）。半分の幅の枠より広くならないよう、日次は最大 700
       html += '<div class="me-grid2 me-charts2">' +
-        '<div class="me-box"><h2>日次警報データ</h2>' + vbars(dayLabels().map(md), dailySeries(list, keys), { w: 420, h: 200, maxLabels: 10, fmt: dayFmt }) + legend(keys) + '</div>' +
-        '<div class="me-box"><h2>時間別警報データ<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys), { w: 420, h: 200, maxLabels: 24, fmt: hourFmt }) + legend(keys) + '</div>' +
+        '<div class="me-box"><h2>日次警報データ</h2>' + vbars(dayLabels().map(md), dailySeries(list, keys), { fit: 48, fitMax: 700, h: 200, maxLabels: 10, fmt: dayFmt }) + legend(keys) + '</div>' +
+        '<div class="me-box"><h2>時間別警報データ<small>何時台に多いか</small></h2>' + vbars(hourLabels(), hourSeries(list, keys), { fit: 22, h: 200, maxLabels: 24, fmt: hourFmt }) + legend(keys) + '</div>' +
         '</div>';
       html += '<div class="me-box me-hot"><div class="me-boxhead"><h2>警報多発地点<small id="me-hot-sub"></small></h2>' +
         '<span class="me-seg" id="me-hot-mode"><button type="button" data-map="spot" class="' + (sumView.map === 'spot' ? 'on' : '') + '">地点</button><button type="button" data-map="heat" class="' + (sumView.map === 'heat' ? 'on' : '') + '">ヒートマップ</button></span></div>' +
@@ -1093,10 +1101,10 @@
             var v = tb.labels.map(function () { return 0; });
             me.forEach(function (e) { if (e.type === k) { var i = tb.index(e.t); if (i >= 0) v[i]++; } });
             return { color: TYPE[k].color, name: TYPE[k].label, values: v };
-          }), { maxLabels: 16, fmt: tb.fmt }) + legend(keys) + '</div>';
+          }), { fit: 56, h: 200, maxLabels: 16, fmt: tb.fmt }) + legend(keys) + '</div>';   // v1.5.2：本数に合わせて幅を変える
         html += '<div class="me-grid2">' +
           '<div class="me-box"><h2>警報内訳</h2>' + donut(tr, me.length) + '</div>' +
-          '<div class="me-box"><h2>時間帯別</h2>' + vbars(hourLabels(), hourSeries(me, keys), { fmt: hourFmt }) + legend(keys) + '</div>' +
+          '<div class="me-box"><h2>時間帯別</h2>' + vbars(hourLabels(), hourSeries(me, keys), { fit: 22, h: 200, maxLabels: 24, fmt: hourFmt }) + legend(keys) + '</div>' +
           '</div>';
       }
       html += corrHtml(list);

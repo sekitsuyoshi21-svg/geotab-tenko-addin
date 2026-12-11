@@ -531,9 +531,15 @@
 
     // 警報一覧
     function renderList(list) {
-      var q = view.q.trim().toLowerCase();
-      var rows = q ? list.filter(function (e) {
-        return ((USE_DRIVER ? nameOf('driver', e.drv) + ' ' : '') + nameOf('device', e.dev) + ' ' + TYPE[e.type].label + ' ' + e.rule).toLowerCase().indexOf(q) >= 0;
+      // 絞り込み（v1.5.2）：全角・半角と大文字・小文字をそろえ、空白は無視。空白で区切った語はすべて含むもの（例：「PCW 右」「pcw右」）。
+      //   「みぎ」「ひだり」でも右・左の警報に当たるようにする
+      var norm = function (s) { return String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ''); };
+      var terms = view.q.normalize('NFKC').trim().split(/\s+/).map(norm).filter(Boolean);
+      var rows = terms.length ? list.filter(function (e) {
+        var lb = TYPE[e.type].label;
+        var hay = norm((USE_DRIVER ? nameOf('driver', e.drv) + ' ' : '') + nameOf('device', e.dev) + ' ' + lb + ' ' + e.rule +
+          (/[右左]/.test(lb) ? ' ' + lb.replace(/右/g, 'みぎ').replace(/左/g, 'ひだり') : ''));   // 「PCWみぎ」でも当たるように
+        return terms.every(function (t) { return hay.indexOf(t) >= 0; }) || hay.indexOf(terms.join('')) >= 0;
       }) : list;
       var shown = rows.slice(0, view.shown);
       var html = '<div class="me-tools"><input type="search" id="me-q" placeholder="' + (USE_DRIVER ? 'ドライバー・' : '') + '車両・警報で絞り込み" value="' + esc(view.q) + '">' +
@@ -703,7 +709,13 @@
     }
     function bindListTools(rows) {
       var q = $('me-q');
-      q.addEventListener('input', function () { view.q = q.value; view.shown = LIST_PAGE; var pos = q.selectionStart; render(); var q2 = $('me-q'); q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (e) { /* 無視 */ } });
+      // 日本語入力（変換中）の間は一覧を描き直さない。描き直すと入力欄が作り直され、変換中の文字（「m」など）が確定してしまうため。
+      //   変換を確定した時（compositionend）にまとめて絞り込む
+      var composing = false;
+      var applyQ = function () { view.q = q.value; view.shown = LIST_PAGE; var pos = q.selectionStart; render(); var q2 = $('me-q'); q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (e) { /* 無視 */ } };
+      q.addEventListener('compositionstart', function () { composing = true; });
+      q.addEventListener('compositionend', function () { composing = false; applyQ(); });
+      q.addEventListener('input', function (ev) { if (composing || ev.isComposing) return; applyQ(); });
       var more = $('me-more'); if (more) more.addEventListener('click', function () { view.shown += LIST_PAGE; render(); });
       $('me-csv').addEventListener('click', function () { exportCsv(rows || []); });
     }

@@ -1912,7 +1912,11 @@
       ruleNamesByKey = {};
       current.diag.forEach(function (d) { ruleNamesByKey[d.key] = d.ruleIds.map(function (x) { return nameOf[x] || x; }).join('・'); });
       applyHeaderDefs();
-      var mainHtml = current.diag.filter(function (d) { return d.group !== 'me'; }).map(ruleLabel).join('');
+      // 上の段：標準（MyGeotab の標準ルール＝GOデバイスで検知）、下の段：自動（ルール名から自動で選ぶ＝カメラの警報）
+      var isStd = function (d) { var cc = CONFIG.categories.filter(function (c) { return c.key === d.key; })[0]; return !!(cc && cc.ruleIds.length); };
+      var mainDiag = current.diag.filter(function (d) { return d.group !== 'me'; });
+      var mainHtml = mainDiag.filter(isStd).map(ruleLabel).join('');
+      var autoHtml = mainDiag.filter(function (d) { return !isStd(d); }).map(ruleLabel).join('');
       // 連続運転時間（ルールの選択は不要。走行記録から計算）
       var D = CONFIG.drive;
       // 見た目はほかのルール（label＋プルダウン）とそろえる。詳しい条件はマウスを乗せると出る説明に
@@ -1939,8 +1943,10 @@
         '<span class="tk-catpick-btns"><button type="button" class="tk-btn tk-btn-sm" data-catpick="all">すべて選択</button>' +
         '<button type="button" class="tk-btn tk-btn-sm" data-catpick="none">すべて外す</button></span></div>';
       $('tk-diag-body').innerHTML = pickHtml +
-        '<div class="tk-rulebar-row">' + mainHtml +
-        noteHtml + '</div>' +
+        '<div class="tk-rulebar-row tk-rulebar-grp"><div class="tk-rulebar-sub" title="標準：MyGeotab にもとからある標準ルール（急ブレーキ・急加速・急旋回・速度超過・シートベルト・アイドリング）。GOデバイスの加速度センサー・GPS・車両の信号から記録します。連続運転時間は走行記録から計算します。">標準<small>GOデバイス（車載器）で検知する、MyGeotab の標準ルール。カメラがなくても記録されます</small></div>' +
+        mainHtml + (autoHtml ? '' : noteHtml) + '</div>' +
+        (autoHtml ? '<div class="tk-rulebar-row tk-rulebar-grp"><div class="tk-rulebar-sub" title="自動：カメラ（AI）が映像から検知し、MyGeotab にルールとして記録される警報（一時停止・車間距離不足・スマホ・喫煙など）。ルール名にキーワードが合うものを自動で選び、いくつかある時は合計します。プルダウンで1つに決めることもできます。">自動<small>カメラ（AI）が映像から検知する警報。ルール名から自動で選びます。カメラのない車両は0回です</small></div>' +
+          autoHtml + noteHtml + '</div>' : '') +
         // モービルアイの段。表示しない時も段は残し、右端のチェックで戻せるようにする
         (hasMe ? '<div class="tk-rulebar-row tk-rulebar-me"><div class="tk-rulebar-sub">モービルアイ</div>' +
           (showMe ? meDiag.map(ruleLabel).join('') : '<span class="tk-me-off">非表示中（一覧・判定・グラフに使いません）</span>') +

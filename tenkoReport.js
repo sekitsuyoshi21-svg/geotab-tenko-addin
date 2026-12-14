@@ -1477,7 +1477,7 @@
         '「' + CONFIG.baselineDays + '日平均」は過去' + CONFIG.baselineDays + '日間の1日あたりの回数です。' });
       if (!$('th-sc').hidden) {
         var wOf = {}; CONFIG.score.types.forEach(function (t) { if (t.label && wOf[t.label] == null) wOf[t.label] = t.w; });
-        out.push({ th: $('th-sc'), label: 'スコア減点の警報', text: '安全スコアを下げるカメラの警報の、前日の回数（1回あたりの減点）：' +
+        out.push({ th: $('th-sc'), label: 'スコア減点の警報', text: '安全スコアを下げる警報（カメラ・車両の機器）の、前日の回数（1回あたりの減点）：' +
           CONFIG.score.cols.map(function (c) { return c.label + '（' + wOf[c.label] + '）'; }).join('・') +
           '。脇見は2秒以上だけ数えます。スマホ・速度超過も減点しますが、別の列にあります。▲▼は過去' + CONFIG.baselineDays + '日間と比べた増減で、判定（注意・改善）には安全スコアとして反映します。' });
       }
@@ -2027,8 +2027,8 @@
         return '<div class="tk-sc-rule" title="' + esc(c.label + '：' + (names.length ? names.join('、') + ' を数えています（ルール名から自動で選びます）' : 'ルール名が合うルールがありません。0回のままです')) + '">' +
           esc(c.label) + '<span' + (names.length ? '' : ' class="none"') + '>' + esc(txt) + '</span></div>';
       }).join('');
-      return '<div class="tk-rulebar-row tk-rulebar-grp"><div class="tk-rulebar-sub" title="安全スコアの減点：安全スコアを下げるカメラの警報のうち、一覧で別の列がないもの（衝突警告・衝突検知・視線下向き・脇見・居眠り）。ルール名から自動で数えます。一覧の「スコア減点の警報」の列に出ます。">' +
-        '安全スコアの減点<small>安全スコアを下げるカメラの警報。ルール名から自動で数えます（選ぶことはできません）</small></div>' + boxes + '</div>';
+      return '<div class="tk-rulebar-row tk-rulebar-grp"><div class="tk-rulebar-sub" title="安全スコアの減点：安全スコアを下げる警報のうち、一覧で別の列がないもの。衝突検知は車両の機器（GOデバイス）の加速度センサー、衝突警告・視線下向き・脇見・居眠りはカメラ（AI）が検知します。ルール名から自動で数えます。一覧の「スコア減点の警報」の列に出ます。">' +
+        '安全スコアの減点<small>安全スコアを下げる警報（衝突検知は車両の機器の加速度センサー、ほかはカメラ）。ルール名から自動で数えます（選ぶことはできません）</small></div>' + boxes + '</div>';
     }
 
     function autoGrow(ta) {

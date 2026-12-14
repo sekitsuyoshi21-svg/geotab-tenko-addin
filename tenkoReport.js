@@ -51,6 +51,14 @@
       //  注意：前日のスコアが黄または赤（okScore 点未満）
       //  改善：普段（7日間）は黄または赤だったのが、前日は緑（okScore 点以上）
       lowScore: 60, okScore: 80,
+      // 一覧の「スコア減点の警報」の列に出す種類（label は上の types の label と同じにする。スマホ使用・速度超過は別の列があるので出さない）
+      cols: [
+        { label: '衝突警告', short: '衝突警告' },
+        { label: '衝突検知', short: '衝突検知' },
+        { label: '視線下向き', short: '視線下向き' },
+        { label: '脇見', short: '脇見' },
+        { label: '居眠り・疲労', short: '居眠り' }
+      ],
       warnComment: '安全スコアが{day}点でした（{days}日間は{base}）。前日は安全スコアを下げる警報（{detail}）が出ています。運転中の注意力や体調について確認しましょう。',
       betterComment: '安全スコアが{base}から{day}点に上がりました。スコアを下げる警報が減っています。この調子で続けましょう。',
       noteComment: '前日は安全スコアを下げる警報（{detail}）がありました（安全スコア{day}点）。'
@@ -890,7 +898,7 @@
           id: key,
           name: unit === 'driver' ? (userName[key] || key) : (devName[key] || key),
           dayKm: 0, baseKm: 0, c: c, kmByDay: zeros(), dayTrips: [],   // dayTrips：前日の走行（連続運転時間の計算用）
-          pts: { day: 0, base: 0, byDay: zeros(), dayTypes: {}, dayPts: {} },   // 安全スコア用の重み付き点数（dayTypes：前日の種類別の回数）
+          pts: { day: 0, base: 0, byDay: zeros(), dayTypes: {}, dayPts: {}, cnt: {} },   // cnt：種類別・日ごとの回数（スコア減点の警報の列用）。安全スコア用の重み付き点数（dayTypes：前日の種類別の回数）
           kmDevDay: {},                                // 車両ごと・日ごとの走行距離（燃費の計算用）
           devs: {}, drvs: {}   // 前日にこの対象と組んだ車両／ドライバー（絞り込み用）
         };
@@ -991,6 +999,7 @@
         if (!key) return;
         var p = ent(key).pts, di = dayIndex(ev.activeFrom);
         if (s === 'day') p.dayTypes[r.label] = (p.dayTypes[r.label] || 0) + 1;
+        (p.cnt[r.label] = p.cnt[r.label] || zeros())[di]++;
         if (!take(key + '|' + di + '|' + r.label, r.cap)) return;
         if (s === 'day') p.dayPts[r.label] = (p.dayPts[r.label] || 0) + r.w;   // 前日の種類別の減点ポイント（内訳の表示用）
         p[s] += r.w;
@@ -1055,6 +1064,7 @@
           byDay: e.kmByDay.map(function (km, i) { return km > 0 ? scoreOf(e.pts.byDay[i], km) : null; })
         } : null;
         e.fuel = fuelOf(e);
+        e.sc = hasScore ? scoreColsOf(e) : null;   // スコア減点の警報（衝突警告・脇見など）の回数
         // 輸送回数：前日と、7日間の運行した日の平均。この対象が乗った車両の拠点が分からない時は null
         var hasBase = Object.keys(e.kmDevDay).some(function (d) { return rr.bases[d]; });
         if (hasBase) {
@@ -1081,6 +1091,30 @@
       driverOpts: Object.keys(driversSeen).map(function (id) { return { id: id, name: userName[id] || id }; }).sort(byName),
       users: raw.users.map(function (u) { return { id: u.id, name: userName[u.id] || u.id, activeTo: u.activeTo, companyGroups: u.companyGroups || [] }; })
     };
+  }
+
+  // 前日と過去7日間の回数から、増加（up）・減少（down）などを決める（項目の列と同じ基準）
+  function trendOf(day, base, dayKm, baseKm) {
+    var T = CONFIG.thresholds;
+    var dayRate = dayKm > 0 ? day / dayKm * 100 : 0;
+    var baseRate = baseKm > 0 ? base / baseKm * 100 : null;
+    var trend = 'flat';
+    if (baseRate === null) trend = 'nobase';
+    else if (day >= T.minCount && (baseRate === 0 || dayRate >= baseRate * T.upRatio)) trend = 'up';
+    else if (base >= T.minCount && baseRate * dayKm / 100 >= 1 && dayRate <= baseRate * T.downRatio) trend = 'down';
+    return { dayRate: dayRate, baseRate: baseRate, trend: trend };
+  }
+  // スコア減点の警報（CONFIG.score.cols）の回数。表示だけに使う（判定・コメントには安全スコアとして反映済みなので二重に数えない）
+  function scoreColsOf(e) {
+    var nB = CONFIG.baselineDays;
+    return CONFIG.score.cols.map(function (sc) {
+      var byDay = e.pts.cnt[sc.label];
+      if (!byDay) { byDay = []; for (var k = 0; k <= nB; k++) byDay.push(0); }
+      var base = 0; for (var i = 0; i < nB; i++) base += byDay[i];
+      var t = trendOf(byDay[nB], base, e.dayKm, e.baseKm);
+      return { key: 'sc:' + sc.label, label: sc.label, short: sc.short || sc.label, group: 'sc',
+        day: byDay[nB], base: base, dayRate: t.dayRate, baseRate: t.baseRate, trend: t.trend, byDay: byDay };
+    });
   }
 
   // activeKeys：集計に使う項目（モービルアイを表示しない時は、その4項目を判定から外す）
@@ -1203,6 +1237,18 @@
         if (unset[c.key]) return '<div class="tk-me-line na">' + esc(c.short) + '<span>—</span></div>';
         var arrow = c.trend === 'up' ? ' ▲' : c.trend === 'down' ? ' ▼' : '';
         return '<div class="tk-me-line ' + c.trend + '" title="' + esc(c.label + '：' + fmt1(c.dayRate) + '/100km（平均 ' + fmt1(c.baseRate) + '）') + '">' +
+          esc(c.short) + '<span><b>' + c.day + '</b>回' + arrow + '</span></div>';
+      }).join('') + '</td>';
+    }
+
+    // スコア減点の警報の列（衝突警告・衝突検知・視線下向き・脇見・居眠りを1列に縦に並べる。見た目はモービルアイの列と同じ）
+    function showSc() { return !!(current && current.hasScore) && !hiddenCats.sc; }
+    function scCellHtml(r) {
+      if (!showSc()) return '';
+      if (!r.sc) return '<td></td>';
+      return '<td class="tk-me tk-sc">' + r.sc.map(function (c) {
+        var arrow = c.trend === 'up' ? ' ▲' : c.trend === 'down' ? ' ▼' : '';
+        return '<div class="tk-me-line ' + c.trend + (c.day ? '' : ' zero') + '" title="' + esc(c.label + '：前日 ' + c.day + '回（' + fmt1(c.dayRate) + '/100km）・平均 ' + fmt1(c.baseRate) + '/100km') + '">' +
           esc(c.short) + '<span><b>' + c.day + '</b>回' + arrow + '</span></div>';
       }).join('') + '</td>';
     }
@@ -1429,6 +1475,12 @@
       var place = current && current.center ? 'センター「' + CONFIG.runs.center.address + '」' : 'センター（拠点）';
       out.push({ th: $('th-back'), label: 'センター戻り', text: place + 'を出て' + CONFIG.runs.minAwayKm + 'km以上走り、戻ってきた前日の回数と、戻った時刻。' +
         '「' + CONFIG.baselineDays + '日平均」は過去' + CONFIG.baselineDays + '日間の1日あたりの回数です。' });
+      if (!$('th-sc').hidden) {
+        var wOf = {}; CONFIG.score.types.forEach(function (t) { if (t.label && wOf[t.label] == null) wOf[t.label] = t.w; });
+        out.push({ th: $('th-sc'), label: 'スコア減点の警報', text: '安全スコアを下げるカメラの警報の、前日の回数（1回あたりの減点）：' +
+          CONFIG.score.cols.map(function (c) { return c.label + '（' + wOf[c.label] + '）'; }).join('・') +
+          '。脇見は2秒以上だけ数えます。スマホ・速度超過も減点しますが、別の列にあります。▲▼は過去' + CONFIG.baselineDays + '日間と比べた増減で、判定（注意・改善）には安全スコアとして反映します。' });
+      }
       out.push({ th: $('th-score'), label: '安全スコア', text: 'ヒートマップダッシュボードと同じ安全スコア（100点満点）。危険度の高い警報と速度超過の回数を、走行100kmあたりに直して減点します。' +
         '「' + CONFIG.baselineDays + '日」は過去' + CONFIG.baselineDays + '日間のスコア。点数の下に、前日の減点ポイントの内訳（警報 回数×1回のポイント）と、走行距離・100kmあたりのポイントを表示します。1回あたりのポイントは表の下の「安全スコアの内訳」を見てください。' });
       out.push({ th: $('th-fuel'), label: '燃費', text: '前日の燃費（km/L）＝走行距離÷燃料使用量。燃料使用量は、燃料の累計の1日の差から計算します。' +
@@ -1528,6 +1580,7 @@
       $('k-checked').textContent = counts.checked + ' / ' + rows.length;
       // 見出しを、いま読み込んであるデータの項目に合わせる
       syncCatHeaders((current.diag || []).filter(function (d) { return d.group !== 'me'; }).map(function (d) { return d.key; }));
+      $('th-sc').hidden = !showSc(); applyHeaderDefs();
 
       var shown = rows.filter(function (r) {
         if (filter === 'changed') return r.status === 'warn' || r.status === 'better';
@@ -1549,7 +1602,7 @@
           '<div class="tk-km"><span class="lbl">' + CONFIG.baselineDays + '日計</span><b>' + Math.round(r.baseKm).toLocaleString('ja-JP') + '</b> km' +
           '<span class="avg">（平均 ' + Math.round(r.baseKm / CONFIG.baselineDays).toLocaleString('ja-JP') + 'km/日）</span></div>' +
           '</td>' +
-          r.cats.filter(function (c) { return c.group !== 'me'; }).map(cellHtml).join('') + driveCellHtml(r) + backCellHtml(r) + scoreCellHtml(r) + fuelCellHtml(r) + meCellHtml(r) +
+          r.cats.filter(function (c) { return c.group !== 'me'; }).map(cellHtml).join('') + driveCellHtml(r) + backCellHtml(r) + scCellHtml(r) + scoreCellHtml(r) + fuelCellHtml(r) + meCellHtml(r) +
           '<td><span class="tk-badge ' + r.status + '">' + STATUS[r.status].label + '</span></td>' +
           '<td>' + changes + '</td>' +
           '<td><textarea class="tk-comment' + (n.edited ? ' edited' : '') + '" aria-label="' + esc(r.name) + 'の点呼コメント">' + esc(n.comment) + '</textarea>' +
@@ -1653,9 +1706,13 @@
       }
       var unset = unsetKeys();
       var cats = row.cats.filter(function (c) { return !unset[c.key]; });   // ルール未設定の項目は出さない
+      // スコア減点の警報（衝突警告〜居眠り）も、グラフと表に出す（アイドリングの後、モービルアイの前）
+      if (showSc() && row.sc) {
+        cats = cats.filter(function (c) { return c.group !== 'me'; }).concat(row.sc).concat(cats.filter(function (c) { return c.group === 'me'; }));
+      }
       cats.forEach(function (c) {
         var arrow = c.trend === 'up' ? ' <span class="tk-up">▲ 増加</span>' : c.trend === 'down' ? ' <span class="tk-down">▼ 減少</span>' : '';
-        html += panel(c.label + '（回数）', '前日 ' + c.day + '回（' + fmt1(c.dayRate) + '/100km）・平均 ' + fmt1(c.baseRate) + '/100km' + arrow,
+        html += panel(c.label + (c.group === 'sc' ? '（回数・スコア減点）' : '（回数）'), '前日 ' + c.day + '回（' + fmt1(c.dayRate) + '/100km）・平均 ' + fmt1(c.baseRate) + '/100km' + arrow,
           weekChart(c.byDay, days, '回', true));
       });
       html += '</div>';
@@ -1940,6 +1997,9 @@
           return '<label class="tk-checkopt"><span><input type="checkbox" class="tk-catpick-cb" value="' + esc(c.key) + '"' +
             (hiddenCats[c.key] ? '' : ' checked') + '> ' + esc(c.label) + '</span></label>';
         }).join('') +
+        // スコア減点の警報（衝突警告〜居眠りを1列にまとめた列）
+        (current.hasScore ? '<label class="tk-checkopt"><span><input type="checkbox" class="tk-catpick-cb" value="sc"' +
+          (hiddenCats.sc ? '' : ' checked') + '> スコア減点の警報</span></label>' : '') +
         '<span class="tk-catpick-btns"><button type="button" class="tk-btn tk-btn-sm" data-catpick="all">すべて選択</button>' +
         '<button type="button" class="tk-btn tk-btn-sm" data-catpick="none">すべて外す</button></span></div>';
       $('tk-diag-body').innerHTML = pickHtml +
@@ -1947,11 +2007,28 @@
         mainHtml + (autoHtml ? '' : noteHtml) + '</div>' +
         (autoHtml ? '<div class="tk-rulebar-row tk-rulebar-grp"><div class="tk-rulebar-sub" title="自動：カメラ（AI）が映像から検知し、MyGeotab にルールとして記録される警報（一時停止・車間距離不足・スマホ・喫煙など）。ルール名にキーワードが合うものを自動で選び、いくつかある時は合計します。プルダウンで1つに決めることもできます。">自動<small>カメラ（AI）が映像から検知する警報。ルール名から自動で選びます。カメラのない車両は0回です</small></div>' +
           autoHtml + noteHtml + '</div>' : '') +
+        scRuleRowHtml() +
         // モービルアイの段。表示しない時も段は残し、右端のチェックで戻せるようにする
         (hasMe ? '<div class="tk-rulebar-row tk-rulebar-me"><div class="tk-rulebar-sub">モービルアイ</div>' +
           (showMe ? meDiag.map(ruleLabel).join('') : '<span class="tk-me-off">非表示中（一覧・判定・グラフに使いません）</span>') +
           '<label class="tk-checkopt tk-me-toggle"><span><input type="checkbox" id="tk-showme"' + (showMe ? ' checked' : '') + '> モービルアイを表示</span></label>' +
           '</div>' : '');
+    }
+
+    // 判定に使うルール：「安全スコアの減点」の段。スコア減点の警報の列に数えているルールを、種類ごとに表示する（選ぶことはできない）
+    function scRuleRowHtml() {
+      if (!current || !current.hasScore || hiddenCats.sc) return '';
+      var byLabel = {};
+      scoreRulesOf(current.rules || []).forEach(function (r) { (byLabel[r.label] = byLabel[r.label] || []).push(r.id); });
+      var nameOf = {}; (current.rules || []).forEach(function (r) { nameOf[r.id] = r.name; });
+      var boxes = CONFIG.score.cols.map(function (c) {
+        var names = (byLabel[c.label] || []).map(function (id) { return nameOf[id] || id; });
+        var txt = names.length ? '自動：' + names.join('＋') : '（該当するルールなし）';
+        return '<div class="tk-sc-rule" title="' + esc(c.label + '：' + (names.length ? names.join('、') + ' を数えています（ルール名から自動で選びます）' : 'ルール名が合うルールがありません。0回のままです')) + '">' +
+          esc(c.label) + '<span' + (names.length ? '' : ' class="none"') + '>' + esc(txt) + '</span></div>';
+      }).join('');
+      return '<div class="tk-rulebar-row tk-rulebar-grp"><div class="tk-rulebar-sub" title="安全スコアの減点：安全スコアを下げるカメラの警報のうち、一覧で別の列がないもの（衝突警告・衝突検知・視線下向き・脇見・居眠り）。ルール名から自動で数えます。一覧の「スコア減点の警報」の列に出ます。">' +
+        '安全スコアの減点<small>安全スコアを下げるカメラの警報。ルール名から自動で数えます（選ぶことはできません）</small></div>' + boxes + '</div>';
     }
 
     function autoGrow(ta) {
@@ -2173,6 +2250,12 @@
         hasRuns: !!e.hasRuns, runs: e.runs, runDays2: e.runDays2, runDays1: e.runDays1,
         scoreByDay: e.kmByDay.map(function (km, i) { return base.hasScore && km > 0 ? scoreOf(e.pts.byDay[i], km) : null; }) };
       return v;
+    }
+    // 月次レポートの一覧：スコア減点の警報（衝突警告〜居眠り）のうち、あったものだけを「脇見 10・視線下向き 1」のように並べる
+    function mrScText(r) {
+      var list = CONFIG.score.cols.filter(function (c) { return (r.crit || {})[c.label] > 0; })
+        .map(function (c) { return esc(c.short || c.label) + ' ' + r.crit[c.label]; });
+      return list.length ? list.join('・') : '<span class="mr-none">0</span>';
     }
     // 個人のレポート：日ごとの表
     function mrDailyHtml(m) {
@@ -2568,6 +2651,8 @@
       var last = addDays(m.toExcl, -1), prevLast = addDays(m.from, -1);
       var mainCats = m.cats.filter(function (c) { return c.group !== 'me'; });
       var meCats = m.cats.filter(function (c) { return c.group === 'me'; });
+      // スコア減点の警報（衝突警告〜居眠り）の列。「表示する項目」で外した時は出さない
+      var mrSc = m.hasScore && !hiddenCats.sc;
       var title = m.fullMonth ? m.from.getFullYear() + '年' + (m.from.getMonth() + 1) + '月' : ymdJ(m.from) + '〜' + ymdJ(last);
       var now = new Date();
       prevWord = m.fullMonth ? '前月の期間' : '前の期間';
@@ -2612,6 +2697,7 @@
         (F.hasRuns || monthly.fleet.hasRuns ? '<th>輸送回数<br><small>回<br>(2回/1回の日)</small></th>' : '') +
         mainCats.map(function (c) { return '<th>' + mrHead(c) + '<br><small>回<br>(/100km)</small></th>'; }).join('') +
         (meCats.length ? '<th>モービル<br>アイ<br><small>回</small></th>' : '') +
+        (mrSc ? '<th class="l">スコア減点<br>の警報<br><small>回</small></th>' : '') +
         '<th>休憩<br>不足<br><small>日数</small></th>' +
         (m.hasScore ? '<th>安全<br>スコア<br><small>点<br>(' + prevWord + ')</small></th><th>' + CONFIG.score.okScore + '点<br>未満<br><small>日数</small></th>' : '') +
         (isDev ? '<th>燃費<br><small>km/L</small></th>' : '');
@@ -2625,6 +2711,7 @@
           // 回数と /100km を2段にして列の幅を詰める
           mainCats.map(function (c) { var n = r.c[c.key].cur; return '<td>' + n + '<div class="mr-sub">(' + fmt1(rate(n, r.km)) + ')</div></td>'; }).join('') +
           (meCats.length ? '<td>' + meCats.reduce(function (a, c) { return a + r.c[c.key].cur; }, 0) + '</td>' : '') +
+          (mrSc ? '<td class="l mr-cause">' + mrScText(r) + '</td>' : '') +
           '<td' + (r.driveOverDays ? ' class="bad"' : '') + '>' + r.driveOverDays + '</td>' +
           (m.hasScore ? '<td><b class="' + scoreCls(r.score) + '">' + r.score + '</b> <small>(' + (r.prevScore == null ? '–' : r.prevScore) + ')</small></td><td>' + r.lowDays + '</td>' : '') +
           (isDev ? '<td>' + (r.kpl == null ? '–' : r.kpl.toFixed(2)) + '</td>' : '') + '</tr>';
@@ -2761,7 +2848,7 @@
         var pick = ev.target.dataset && ev.target.dataset.catpick;
         if (pick) {
           hiddenCats = {};
-          if (pick === 'none') mainCatCfgs().forEach(function (c) { hiddenCats[c.key] = 1; });
+          if (pick === 'none') { mainCatCfgs().forEach(function (c) { hiddenCats[c.key] = 1; }); hiddenCats.sc = 1; }
           store.set(HIDECATS_STORE_KEY, Object.keys(hiddenCats));
           Array.prototype.forEach.call(document.querySelectorAll('#tenko .tk-catpick-cb'), function (cb) { cb.checked = pick === 'all'; });
           reloadSoon();

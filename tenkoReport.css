@@ -176,6 +176,15 @@
 #tenko .tk-me-line.up span { color: var(--tk-red); font-weight: 700; }
 #tenko .tk-me-line.down span { color: var(--tk-green); font-weight: 700; }
 #tenko .tk-me-line.na span { color: #9aa4b1; }
+/* スコア減点の警報の列：0回の行は薄く（警報があった行が目立つように） */
+#tenko .tk-sc { min-width: 118px; }
+#tenko .tk-sc .tk-me-line.zero { color: #a3adb9; }
+#tenko .tk-sc .tk-me-line.zero span { color: #a3adb9; }
+/* 判定に使うルール：安全スコアの減点の段（自動で数えるルールを表示するだけ。選ぶことはできない） */
+#tenko .tk-sc-rule { display: flex; flex-direction: column; font-size: 12px; font-weight: 700; color: var(--tk-navy); }
+#tenko .tk-sc-rule span { display: block; width: 190px; height: 26px; line-height: 24px; padding: 0 8px; margin-top: 2px; border: 1px solid var(--tk-line);
+  border-radius: 6px; background: #f6f8fb; color: #3d4756; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tenko .tk-sc-rule span.none { color: #9aa4b1; }
 
 #tenko .tk-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; background: #eef1f5; color: var(--tk-gray); }
 #tenko .tk-badge.warn { background: var(--tk-red-bg); color: var(--tk-red); }
